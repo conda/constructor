@@ -312,7 +312,7 @@ def _solve_precs(
                 # based installations.
                 sys.exit("CONDA_EXE env variable is empty. Need to activate a conda env.")
         else:
-            user_conda = Path(user_conda).resolve()
+            user_conda = Path(user_conda).resolve(strict=True)
     # make the environment, if needed
     if environment_file:
         environment = tempfile.mkdtemp()
