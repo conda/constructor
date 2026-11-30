@@ -343,7 +343,7 @@ def main_build(
                 "Could not identify conda-standalone / micromamba version. "
                 "Will assume it is compatible with shortcuts."
             )
-        elif osname == "win" and exe_type != StandaloneExeType.CONDA:
+        elif osname != "win" and exe_type != StandaloneExeType.CONDA:
             logger.warning("conda-standalone is required for shortcuts in Unix.")
             info["_enable_shortcuts"] = "incompatible"
 
