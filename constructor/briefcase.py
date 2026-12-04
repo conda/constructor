@@ -45,7 +45,7 @@ EXTERNAL_PACKAGE_PATH = "external"
 # The following EXE branding options are not supported for MSI installers
 # because they require modifications to the WiX template in briefcase-windows-app-template:
 # - welcome_file / welcome_text (custom welcome page text)
-# - conclusion_file / conclusion_text (finish page text)
+# - conclusion_file (custom finish page)
 
 # Default to a low version, so that if a valid version is provided in the future, it'll
 # be treated as an upgrade.
@@ -602,6 +602,14 @@ class Payload:
         # Add optional content
         if "company" in self.info:
             config["author"] = self.info["company"]
+
+        for key, setting in (
+            ("conclusion_text", "installer_completion_text"),
+            ("conclusion_links", "installer_completion_urls"),
+            ("uninstall_conclusion_text", "uninstaller_completion_text"),
+        ):
+            if key in self.info:
+                config["app"][app_name][setting] = self.info[key]
 
         # Finalize
         (root / "pyproject.toml").write_text(tomli_w.dumps({"tool": {"briefcase": config}}))
