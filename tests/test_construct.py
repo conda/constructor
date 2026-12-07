@@ -8,6 +8,7 @@ from constructor.conda_interface import SUPPORTED_PLATFORMS, cc_platform
 from constructor.construct import ns_platform, select_lines
 from constructor.construct import parse as construct_parse
 from constructor.construct import render as construct_render
+from constructor.construct import verify as construct_verify
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -111,6 +112,69 @@ def test_parse_error(tmp_path):
         construct_parse(construct_yaml_file, cc_platform)
     assert exc.value.code != 0
     assert "Unable to parse" in str(exc.getrepr())
+
+
+@pytest.mark.parametrize(
+    "options",
+    [
+        {},
+        {"conclusion_links": None, "uninstall_conclusion_text": None},
+        {"conclusion_links": []},
+        {"conclusion_links": [{"title": "Docs", "url": "https://example.com/[ProductName]"}]},
+        {
+            "conclusion_links": [
+                {"title": f"Link {index}", "url": f"https://example.com/{index}"}
+                for index in range(5)
+            ]
+        },
+        {"conclusion_links": [{"title": "Local guide", "url": "file:///C:/guide.html"}]},
+        {"uninstall_conclusion_text": "[ProductName] has been removed.\nThank you."},
+        {"uninstall_conclusion_text": ""},
+    ],
+)
+def test_verify_completion_options(options):
+    construct_verify({"name": "Installer", "version": "1.0.0", **options})
+
+
+@pytest.mark.parametrize(
+    "links",
+    [
+        [{"title": "Docs", "url": "https://example.com"}] * 6,
+        "https://example.com",
+        {"title": "Docs", "url": "https://example.com"},
+        1,
+        True,
+        ["https://example.com"],
+        [1],
+        [None],
+        [[]],
+        [{}],
+        [{"url": "https://example.com"}],
+        [{"title": "Docs"}],
+        [{"title": "", "url": "https://example.com"}],
+        [{"title": "Docs", "url": ""}],
+        [{"title": "Docs", "url": "https://example.com", "extra": "unsupported"}],
+    ],
+)
+def test_verify_invalid_conclusion_links(links):
+    with pytest.raises(SystemExit, match="conclusion_links"):
+        construct_verify({"name": "Installer", "version": "1.0.0", "conclusion_links": links})
+
+
+@pytest.mark.parametrize("field", ["title", "url"])
+@pytest.mark.parametrize("value", [None, 1, True, [], {}])
+def test_verify_invalid_conclusion_link_value(field, value):
+    link = {"title": "Docs", "url": "https://example.com", field: value}
+    with pytest.raises(SystemExit, match="conclusion_links"):
+        construct_verify({"name": "Installer", "version": "1.0.0", "conclusion_links": [link]})
+
+
+@pytest.mark.parametrize("text", [1, True, [], {}])
+def test_verify_invalid_uninstall_conclusion_text(text):
+    with pytest.raises(SystemExit, match="uninstall_conclusion_text"):
+        construct_verify(
+            {"name": "Installer", "version": "1.0.0", "uninstall_conclusion_text": text}
+        )
 
 
 NS_PLATFORM_TRUE_FLAGS = {

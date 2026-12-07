@@ -1075,6 +1075,70 @@ def test_stage_user_scripts_validates_bat_extension(tmp_path):
         payload._stage_user_scripts(pkgs_dir, external_dir)
 
 
+@pytest.mark.parametrize(
+    "options, expected",
+    [
+        ({}, {}),
+        (
+            {"conclusion_text": 'Installed [ProductName]\nRead the "guide" at C:\\docs.'},
+            {"installer_completion_text": 'Installed [ProductName]\nRead the "guide" at C:\\docs.'},
+        ),
+        (
+            {"conclusion_links": [{"title": "Start [ProductName]", "url": "https://example.com"}]},
+            {
+                "installer_completion_urls": [
+                    {"title": "Start [ProductName]", "url": "https://example.com"}
+                ]
+            },
+        ),
+        (
+            {"uninstall_conclusion_text": "Removed [ProductName]."},
+            {"uninstaller_completion_text": "Removed [ProductName]."},
+        ),
+        (
+            {"conclusion_text": "", "conclusion_links": [], "uninstall_conclusion_text": ""},
+            {
+                "installer_completion_text": "",
+                "installer_completion_urls": [],
+                "uninstaller_completion_text": "",
+            },
+        ),
+        (
+            {
+                "conclusion_text": r"Installed [\[]successfully[\]].",
+                "conclusion_links": [
+                    {"title": f"Guide {i}", "url": f"https://example.com/{i}?app=[ProductName]"}
+                    for i in range(5)
+                ],
+                "uninstall_conclusion_text": "Removed.",
+            },
+            {
+                "installer_completion_text": r"Installed [\[]successfully[\]].",
+                "installer_completion_urls": [
+                    {"title": f"Guide {i}", "url": f"https://example.com/{i}?app=[ProductName]"}
+                    for i in range(5)
+                ],
+                "uninstaller_completion_text": "Removed.",
+            },
+        ),
+    ],
+)
+def test_payload_pyproject_toml_completion(tmp_path, mocker, options, expected):
+    # Use the real serializer without requiring Windows payload preparation.
+    mocker.patch("constructor.briefcase.tomli_w", pytest.importorskip("tomli_w"))
+    payload = Payload({**mock_info, **options})
+    payload.write_pyproject_toml(tmp_path, tmp_path / "external")
+    config = tomllib.loads((tmp_path / "pyproject.toml").read_text())
+    app = config["tool"]["briefcase"]["app"]["mockinfo"]
+    completion_keys = {
+        "installer_completion_text",
+        "installer_completion_urls",
+        "uninstaller_completion_text",
+    }
+    assert {key: app[key] for key in completion_keys if key in app} == expected
+    assert "installer_completion_launch_app" not in app
+
+
 @pytest.mark.skipif(sys.platform != "win32", reason="Windows only")
 @pytest.mark.parametrize(
     "has_user_images",
