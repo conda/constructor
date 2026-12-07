@@ -1,0 +1,20 @@
+### Enhancements
+
+* <news item>
+
+### Bug fixes
+
+* <news item>
+
+
+### Deprecations
+
+* <news item>
+
+### Docs
+
+* Update the docs dependencies, drop the pinned transitive dependencies, and build with Python 3.12. (#1420)
+
+### Other
+
+* <news item>
