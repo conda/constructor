@@ -13,7 +13,7 @@
 
 ### Docs
 
-* Update the docs dependencies, drop the pinned transitive dependencies, and build with Python 3.12. (#1420)
+* Update the docs dependencies, drop the pinned transitive dependencies, and build with Python 3.12. (#1423)
 
 ### Other
 
