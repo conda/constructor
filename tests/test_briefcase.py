@@ -1125,7 +1125,6 @@ def test_stage_user_scripts_validates_bat_extension(tmp_path):
 )
 def test_payload_pyproject_toml_completion(tmp_path, mocker, options, expected):
     # Use the real serializer without requiring Windows payload preparation.
-    # Update this when Python 3.10 support is dropped.
     mocker.patch("constructor.briefcase.tomli_w", pytest.importorskip("tomli_w"))
     payload = Payload({**mock_info, **options})
     payload.write_pyproject_toml(tmp_path, tmp_path / "external")
