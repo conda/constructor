@@ -1,0 +1,16 @@
+name: MSICompletion
+version: 1.0.0
+installer_type: msi
+channels:
+  - conda-forge
+specs:
+  - python
+conclusion_text: |
+  [ProductName] is ready.
+  Start with the documentation below.
+conclusion_links:
+  - title: Read the getting started guide
+    url: https://docs.conda.io/projects/conda/en/stable/user-guide/getting-started.html
+  - title: Learn about Constructor
+    url: https://conda.github.io/constructor/
+uninstall_conclusion_text: "[ProductName] has been removed."

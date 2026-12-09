@@ -35,6 +35,29 @@
       "title": "ChannelRemap",
       "type": "object"
     },
+    "ConclusionLink": {
+      "additionalProperties": false,
+      "properties": {
+        "title": {
+          "description": "Link title displayed on the MSI installation completion page.",
+          "minLength": 1,
+          "title": "Title",
+          "type": "string"
+        },
+        "url": {
+          "description": "Link URL opened in the default browser.",
+          "minLength": 1,
+          "title": "Url",
+          "type": "string"
+        }
+      },
+      "required": [
+        "title",
+        "url"
+      ],
+      "title": "ConclusionLink",
+      "type": "object"
+    },
     "CondaInitialization": {
       "enum": [
         "classic",
@@ -515,8 +538,25 @@
         }
       ],
       "default": null,
-      "description": "If `installer_type` is `pkg` on macOS, this message will be shown at the end of the installer upon success. File can be plain text (.txt), rich text (.rtf) or HTML (.html). If both `conclusion_file` and `conclusion_text` are provided, `conclusion_file` takes precedence.\nIf the installer is for Windows, the file type must be nsi.",
+      "description": "If `installer_type` is `pkg` on macOS, this message will be shown at the end of the installer upon success. File can be plain text (.txt), rich text (.rtf) or HTML (.html). If both `conclusion_file` and `conclusion_text` are provided, `conclusion_file` takes precedence.\nFor Windows EXE installers, the file type must be `.nsi`. Windows MSI installers do not support this option.",
       "title": "Conclusion File"
+    },
+    "conclusion_links": {
+      "anyOf": [
+        {
+          "items": {
+            "$ref": "#/$defs/ConclusionLink"
+          },
+          "maxItems": 5,
+          "type": "array"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Up to five links (`title` and `url`) shown on the MSI installation completion page. Ignored by other installer types. Supports the same `[ProductName]` properties and escaping as `conclusion_text`.\n```yaml\nconclusion_links:\n  - title: 'Documentation for [ProductName]'\n    url: 'https://example.com/docs'\n```",
+      "title": "Conclusion Links"
     },
     "conclusion_text": {
       "anyOf": [
@@ -528,7 +568,7 @@
         }
       ],
       "default": null,
-      "description": "A message that will be shown at the end of the installer upon success. The behaviour is slightly different across installer types:\n- PKG: If this key is missing, it defaults to a message about Anaconda Cloud.  You can disable it altogether so it defaults to the system message if you set this  key to `\"\"` (empty string).\n- EXE: The first line will be used as a title. The following lines will be used as text.",
+      "description": "A message that will be shown at the end of the installer upon success. The behaviour is slightly different across installer types:\n- PKG: If this key is missing, it defaults to a message about Anaconda Cloud.  You can disable it altogether so it defaults to the system message if you set this  key to `\"\"` (empty string).\n- EXE: The first line will be used as a title. The following lines will be used as text.\n- MSI: The installation completion message. Defaults to Briefcase's message if  missing or `\"\"` (empty string). Use `uninstall_conclusion_text` for the uninstall page.\nMSI text supports Windows Installer properties such as `[ProductName]`. Escape literal brackets as `[\\[]` and `[\\]]`, and use single-quoted YAML strings to keep the backslashes.",
       "title": "Conclusion Text"
     },
     "conda_channel_alias": {
@@ -1300,6 +1340,19 @@
       "default": null,
       "description": "File type extension for the files to be transmuted into. If left empty, no transmuting is done.",
       "title": "Transmute File Type"
+    },
+    "uninstall_conclusion_text": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "A message shown on the MSI uninstallation completion page. Ignored by other installer types. Defaults to Briefcase's message if missing or `\"\"` (empty string). Supports the same `[ProductName]` properties and escaping as `conclusion_text`.",
+      "title": "Uninstall Conclusion Text"
     },
     "uninstall_name": {
       "anyOf": [

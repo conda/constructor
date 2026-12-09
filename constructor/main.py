@@ -256,6 +256,11 @@ def main_build(
     except InvalidInstallerTypeError as e:
         sys.exit(f"Error: {e}")
 
+    if InstallerTypes.MSI not in itypes:
+        for key in ("conclusion_links", "uninstall_conclusion_text"):
+            if key in info:
+                logger.warning("'%s' only applies to MSI installers and will be ignored.", key)
+
     if InstallerTypes.DOCKER in itypes:
         if not info.get("docker_base_image"):
             sys.exit(

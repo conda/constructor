@@ -636,7 +636,8 @@ plain text (.txt), rich text (.rtf) or HTML (.html). If both
 `conclusion_file` and `conclusion_text` are provided,
 `conclusion_file` takes precedence.
 
-If the installer is for Windows, the file type must be nsi.
+For Windows EXE installers, the file type must be `.nsi`.
+Windows MSI installers do not support this option.
 
 ### `conclusion_text`
 
@@ -646,6 +647,30 @@ The behaviour is slightly different across installer types:
   You can disable it altogether so it defaults to the system message if you set this
   key to `""` (empty string).
 - EXE: The first line will be used as a title. The following lines will be used as text.
+- MSI: The installation completion message. Defaults to Briefcase's message if
+  missing or `""` (empty string). Use `uninstall_conclusion_text` for the uninstall page.
+
+MSI text supports Windows Installer properties such as `[ProductName]`.
+Escape literal brackets as `[\[]` and `[\]]`, and use single-quoted YAML strings
+to keep the backslashes.
+
+### `conclusion_links`
+
+Up to five links (`title` and `url`) shown on the MSI installation completion page.
+Ignored by other installer types. Supports the same `[ProductName]` properties and
+escaping as `conclusion_text`.
+
+```yaml
+conclusion_links:
+  - title: 'Documentation for [ProductName]'
+    url: 'https://example.com/docs'
+```
+
+### `uninstall_conclusion_text`
+
+A message shown on the MSI uninstallation completion page. Ignored by other installer
+types. Defaults to Briefcase's message if missing or `""` (empty string). Supports the
+same `[ProductName]` properties and escaping as `conclusion_text`.
 
 ### `extra_files`
 

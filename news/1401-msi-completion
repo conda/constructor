@@ -1,0 +1,3 @@
+### Enhancements
+
+* Add MSI completion text through `conclusion_text`, links through `conclusion_links`, and uninstall completion text through `uninstall_conclusion_text`. Require Briefcase 0.4.6 or newer. (#1401)
