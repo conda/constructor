@@ -40,11 +40,13 @@
   first_commit: 2018-07-25 06:07:20
   github: speleo3
 - name: Sophia Castellarin
-  email: scastellarin@anaconda.com
+  email: scastellarin@quansight.com
+  alternate_emails:
+  - scastellarin@anaconda.com
   github: soapy1
   aliases:
   - soapy1
-  num_commits: 11
+  num_commits: 12
   first_commit: 2019-01-21 16:30:21
 - name: Matthew Newville
   email: newville@cars.uchicago.edu
@@ -208,7 +210,7 @@
   github: pelson
 - name: Mark Harfouche
   email: mark.harfouche@gmail.com
-  num_commits: 12
+  num_commits: 13
   first_commit: 2020-08-29 16:45:08
   github: hmaarrfk
 - name: Rachel Rigdon
@@ -244,7 +246,7 @@
   first_commit: 2021-03-24 12:38:03
 - name: Isuru Fernando
   email: isuruf@gmail.com
-  num_commits: 23
+  num_commits: 26
   first_commit: 2020-02-08 00:55:25
   github: isuruf
 - name: Jannis Leidel
@@ -269,7 +271,7 @@
   github: chenghlee
 - name: conda-bot
   email: ad-team+condabot@anaconda.com
-  num_commits: 74
+  num_commits: 81
   first_commit: 2022-01-25 21:38:28
   alternate_emails:
   - 18747875+conda-bot@users.noreply.github.com
@@ -332,7 +334,7 @@
   github: pseudoyim
 - name: Ken Odegard
   email: kodegard@anaconda.com
-  num_commits: 2
+  num_commits: 3
   first_commit: 2022-06-15 21:15:16
   github: kenodegard
 - name: guimondmm
@@ -362,7 +364,7 @@
   github: RahulARanger
 - name: Marco Esters
   email: mesters@anaconda.com
-  num_commits: 77
+  num_commits: 81
   first_commit: 2023-05-12 11:44:12
   github: marcoesters
 - name: Darryl Miles
@@ -377,7 +379,7 @@
   github: deepeshaburse
 - name: pre-commit-ci[bot]
   email: 66853113+pre-commit-ci[bot]@users.noreply.github.com
-  num_commits: 103
+  num_commits: 111
   first_commit: 2023-05-02 12:01:43
   github: pre-commit-ci[bot]
 - name: Matthias Kuhn
@@ -387,7 +389,7 @@
   github: m-kuhn
 - name: dependabot[bot]
   email: 49699333+dependabot[bot]@users.noreply.github.com
-  num_commits: 106
+  num_commits: 124
   github: dependabot[bot]
   first_commit: 2024-05-07 10:16:05
 - name: Julien Jerphanion
@@ -425,7 +427,7 @@
   email: 34315751+lrandersson@users.noreply.github.com
   alternate_emails:
   - randersson@anaconda.com
-  num_commits: 57
+  num_commits: 60
   first_commit: 2025-10-21 08:30:00
 - name: David Laehnemann
   github: dlaehnemann
@@ -447,3 +449,18 @@
   email: 152852920+michalwyszynski93@users.noreply.github.com
   num_commits: 1
   first_commit: 2026-09-09 23:35:40
+- name: Paolo Valletta
+  email: paovalletta@hotmail.it
+  num_commits: 1
+  github: paoValle
+  first_commit: 2026-10-28 11:10:22
+- name: Dan Yeaw
+  email: dan@yeaw.me
+  num_commits: 1
+  github: danyeaw
+  first_commit: 2026-12-07 07:37:57
+- name: Udo-Peter Steyer
+  email: 35242265+psteyer@users.noreply.github.com
+  num_commits: 1
+  github: psteyer
+  first_commit: 2026-12-09 11:02:06
