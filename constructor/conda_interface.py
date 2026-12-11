@@ -53,6 +53,8 @@ if conda_interface_type == "conda":
     from conda.base.context import context as _conda_context
     from conda.base.context import locate_prefix_by_name as _locate_prefix_by_name
     from conda.base.context import replace_context_default as _conda_replace_context_default
+    from conda.common.url import remove_auth as _remove_auth
+    from conda.common.url import split_anaconda_token as _split_anaconda_token
     from conda.core.package_cache_data import PackageCacheData as _PackageCacheData
     from conda.core.package_cache_data import ProgressiveFetchExtract as _ProgressiveFetchExtract
     from conda.core.prefix_data import PrefixData as _PrefixData
@@ -87,6 +89,7 @@ if conda_interface_type == "conda":
     conda_replace_context_default = _conda_replace_context_default
     download, PackageCacheRecord = _download, _PackageCacheRecord
     locate_prefix_by_name = _locate_prefix_by_name
+    remove_auth, split_anaconda_token = _remove_auth, _split_anaconda_token
 
     # used by preconda.py
     Dist, MatchSpec, PrefixData, default_prefix = _Dist, _MatchSpec, _PrefixData, _default_prefix

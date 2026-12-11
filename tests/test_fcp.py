@@ -1,10 +1,14 @@
 from __future__ import annotations
 
+import json
 from contextlib import nullcontext
 
 import pytest
+from conda.models.records import PackageRecord
 
+from constructor.conda_interface import PackageCacheRecord
 from constructor.fcp import check_duplicates, check_duplicates_files, exclude_packages
+from constructor.fcp import main as fcp_main
 
 
 class GenericObject:
@@ -238,3 +242,73 @@ def test_check_duplicates_files_env_prefix_normalizes_trailing_slash(mocker):
 
     # "envs/myenv/" (11) + "lib/file.py" (11) = 22
     assert result[2] == 22
+
+
+def _to_plain(value: object) -> object:
+    if hasattr(value, "dump"):
+        return value.dump()
+    if isinstance(value, dict):
+        return {key: _to_plain(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_to_plain(item) for item in value]
+    return value
+
+
+@pytest.mark.parametrize(
+    "channel",
+    (
+        "https://user:secret@repo.example.com/channel",
+        "https://repo.example.com/t/secret/channel",
+    ),
+)
+def test_main_info_has_no_credentials(tmp_path, mocker, channel):
+    """Values added to ``info`` by ``fcp.main`` must not contain channel credentials."""
+    platform = "linux-64"
+
+    def make_records(name):
+        fn = f"{name}-1.0-0.tar.bz2"
+        prec = PackageRecord(
+            name=name,
+            version="1.0",
+            build="0",
+            build_number=0,
+            channel=channel,
+            subdir=platform,
+            fn=fn,
+            url=f"{channel}/{platform}/{fn}",
+            md5="0" * 32,
+        )
+        pc_rec = PackageCacheRecord.from_objects(
+            prec,
+            package_tarball_full_path=str(tmp_path / fn),
+            extracted_package_dir=str(tmp_path / fn[: -len(".tar.bz2")]),
+        )
+        return prec, pc_rec
+
+    records = dict(make_records(name) for name in ("conda", "extra"))
+    mocker.patch(
+        "constructor.fcp._solve_precs",
+        side_effect=lambda name, *args, **kwargs: [
+            next(
+                prec for prec in records if prec.name == ("extra" if "/envs/" in name else "conda")
+            )
+        ],
+    )
+    mocker.patch("constructor.fcp._fetch", side_effect=lambda _, precs: [records[p] for p in precs])
+    mocker.patch("constructor.fcp.check_duplicates_files", return_value=(0, 0, 0))
+
+    info = {
+        "name": "test",
+        "version": "1.0",
+        "channels": [channel],
+        "extra_envs": {"extra": {"specs": ["extra"]}},
+        "_input_dir": str(tmp_path),
+        "_download_dir": str(tmp_path),
+        "_platform": platform,
+    }
+    fcp_main(info)
+
+    leaked = sorted(
+        key for key in set(info) if "secret" in json.dumps(_to_plain(info[key]), default=str)
+    )
+    assert not leaked

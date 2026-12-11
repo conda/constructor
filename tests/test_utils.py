@@ -7,6 +7,7 @@ from constructor.utils import (
     bat_env_var_esc,
     env_vars,
     get_condarc_content,
+    get_final_url,
     hash_files,
     make_VIProductVersion,
     normalize_path,
@@ -162,3 +163,35 @@ def test_env_vars_restores_after_an_exception(monkeypatch):
 
     assert environ[VAR] == "outer"
     assert calls == ["inner", "outer"]
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://repo.example.com/main/linux-64/foo-1.0-0.conda",
+        "https://user:secret@repo.example.com/main/linux-64/foo-1.0-0.conda",
+        "https://repo.example.com/t/tk-abc123/main/linux-64/foo-1.0-0.conda",
+        "https://user:secret@repo.example.com/t/tk-abc123/main/linux-64/foo-1.0-0.conda",
+    ],
+    ids=["clean", "basic-auth", "token", "basic-auth-and-token"],
+)
+def test_get_final_url_strips_credentials(url):
+    """Ensure that get_final_url always returns a URL without credentials."""
+    assert get_final_url({}, url) == "https://repo.example.com/main/linux-64/foo-1.0-0.conda"
+
+
+@pytest.mark.parametrize(
+    "src",
+    [
+        "https://user:secret@repo.example.com/main",
+        "https://repo.example.com/t/tk-abc123/main",
+    ],
+    ids=["basic-auth", "token"],
+)
+def test_get_final_url_remaps_credentialed_channel(src):
+    """Ensure that get_final_url remaps channels even when they contain credentials, and that credentials are stripped."""
+    info = {"channels_remap": [{"src": src, "dest": "https://mirror.example.com/main"}]}
+
+    final_url = get_final_url(info, f"{src}/linux-64/foo-1.0-0.conda")
+
+    assert final_url == "https://mirror.example.com/main/linux-64/foo-1.0-0.conda"

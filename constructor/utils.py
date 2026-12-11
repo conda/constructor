@@ -25,6 +25,7 @@ from pathlib import Path
 from shutil import rmtree
 from subprocess import CalledProcessError, check_call, check_output
 
+from conda.common.url import remove_auth, split_anaconda_token
 from conda.models.version import VersionOrder
 from ruamel.yaml import YAML
 
@@ -256,7 +257,12 @@ def get_final_url(info, url):
             if added_slash:
                 new_url = new_url[:-1]
             return new_url
-    return url
+    return remove_credentials(url)
+
+
+def remove_credentials(url: str) -> str:
+    """Remove the user, password and anaconda.org token from a URL."""
+    return remove_auth(split_anaconda_token(url)[0])
 
 
 def get_final_channels(info):

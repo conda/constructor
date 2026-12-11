@@ -20,7 +20,7 @@ from os.path import abspath, basename, expanduser, isdir, join
 from subprocess import check_call
 from typing import TYPE_CHECKING
 
-from constructor.utils import env_vars, filename_dist
+from constructor.utils import env_vars, filename_dist, remove_credentials
 
 from .conda_interface import (
     PackageCacheData,
@@ -379,12 +379,24 @@ def _solve_precs(
     return precs
 
 
+def _without_credentials(records):
+    """Return copies of ``records`` with credentials removed from their URLs.
+
+    Packages are already downloaded at this point, so the records only describe
+    the installer contents. Tokens and passwords must not end up in them.
+    """
+    return [
+        type(rec).from_objects(rec, url=remove_credentials(rec.url)) if rec.get("url") else rec
+        for rec in records
+    ]
+
+
 def _fetch_precs(precs, download_dir, transmute_file_type=""):
     pc_recs = _fetch(download_dir, precs)
     # Constructor cache directory can have multiple packages from different
     # installer creations. Filter out those which the solver picked.
     precs_fns = [x.fn for x in precs]
-    pc_recs = [x for x in pc_recs if x.fn in precs_fns]
+    pc_recs = _without_credentials([x for x in pc_recs if x.fn in precs_fns])
     _urls = [(pc_rec.url, pc_rec.md5) for pc_rec in pc_recs]
     has_conda = any(pc_rec.name == "conda" for pc_rec in pc_recs)
 
@@ -494,6 +506,7 @@ def _main(
     pc_recs, _urls, dists, has_conda = _fetch_precs(
         precs, download_dir, transmute_file_type=transmute_file_type
     )
+    precs = _without_credentials(precs)
     all_pc_recs = pc_recs.copy()
 
     extra_envs_data = {}
@@ -502,7 +515,11 @@ def _main(
         env_pc_recs, env_urls, env_dists, _ = _fetch_precs(
             env_precs, download_dir, transmute_file_type=transmute_file_type
         )
-        extra_envs_data[env_name] = {"_urls": env_urls, "_dists": env_dists, "_records": env_precs}
+        extra_envs_data[env_name] = {
+            "_urls": env_urls,
+            "_dists": env_dists,
+            "_records": _without_credentials(env_precs),
+        }
         env_prefix = f"envs/{env_name}/"
         for pc_rec in env_pc_recs:
             existing_prefix = env_prefixes.get(pc_rec, "")
@@ -611,6 +628,18 @@ def main(info, verbose=True, dry_run=False, conda_exe="conda.exe"):
             base_needs_python,
         )
 
+    # channels and channels_remap are expected to be already existing in the
+    # info dictionary as part of the input. The channel information at this stage
+    # might have credentials in them. Remove them here to avoid leaking them in
+    # the installer later in the process.
+    info["channels"] = [remove_credentials(channel) for channel in info.get("channels", ())]
+    info["channels_remap"] = [
+        {
+            "src": remove_credentials(remap["src"]),
+            "dest": remove_credentials(remap["dest"]),
+        }
+        for remap in channels_remap
+    ]
     info["_all_pkg_records"] = pkg_records  # full PackageRecord objects
     info["_urls"] = _base_env_urls  # needed to mock the repodata cache
     info["_dists"] = _base_env_dists  # needed to tell conda what to install

@@ -1,8 +1,29 @@
+import json
 import sys
 
 import pytest
 
-from constructor.preconda import system_info, write_condarc
+from constructor import preconda
+from constructor.preconda import (
+    system_info,
+    write_condarc,
+    write_files,
+    write_repodata_record,
+)
+
+CLEAN_URL = "https://repo.example.com/main/linux-64/foo-1.0-0.conda"
+MD5 = "0123456789abcdef0123456789abcdef"
+
+credential_urls = pytest.mark.parametrize(
+    "url",
+    [
+        CLEAN_URL,
+        "https://user:secret@repo.example.com/main/linux-64/foo-1.0-0.conda",
+        "https://repo.example.com/t/tk-abc123/main/linux-64/foo-1.0-0.conda",
+        "https://user:secret@repo.example.com/t/tk-abc123/main/linux-64/foo-1.0-0.conda",
+    ],
+    ids=["clean", "basic-auth", "token", "basic-auth-and-token"],
+)
 
 
 def test_write_condarc_with_condarc_dict(tmp_path):
@@ -72,3 +93,41 @@ def test_system_info_includes_linux_distro():
     info = system_info()
 
     assert info["extra"] == (distro.id(), distro.version(), distro.codename())
+
+
+@credential_urls
+def test_write_repodata_record_strips_credentials(tmp_path, url):
+    """Ensure that credentials are always stripped from repodata_record.json"""
+    download_dir = tmp_path / "download"
+    record_dir = download_dir / "foo-1.0-0" / "info"
+    record_dir.mkdir(parents=True)
+    channel = url.rsplit("/", 2)[0]
+    (record_dir / "repodata_record.json").write_text(json.dumps({"url": url, "channel": channel}))
+    info = {"_dists": ["foo-1.0-0.conda"], "_download_dir": str(download_dir)}
+    dst_dir = tmp_path / "pkgs"
+
+    write_repodata_record(info, str(dst_dir))
+
+    record = json.loads((dst_dir / "foo-1.0-0" / "info" / "repodata_record.json").read_text())
+    assert record["url"] == CLEAN_URL
+    assert record["channel"] == "https://repo.example.com/main"
+
+
+@credential_urls
+def test_write_files_urls_strips_credentials(tmp_path, mocker, url):
+    """Ensure that credentials are always stripped from urls and urls.txt"""
+    # Avoid network access and the download dir; only the urls files matter here.
+    mocker.patch.object(preconda, "write_index_cache")
+    mocker.patch.object(preconda, "write_repodata_record")
+    info = {
+        "name": "test",
+        "version": "1.0",
+        "_platform": "linux-64",
+        "_urls": [(url, MD5)],
+        "_dists": ["foo-1.0-0.conda"],
+    }
+
+    write_files(info, str(tmp_path))
+
+    assert (tmp_path / "pkgs" / "urls").read_text() == f"{CLEAN_URL}#{MD5}\n"
+    assert (tmp_path / "pkgs" / "urls.txt").read_text() == f"{CLEAN_URL}\n"
