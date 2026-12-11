@@ -18,7 +18,7 @@
 * Fix an issue with MSI installers displaying version `0.0.0` when the version contains an `alpha` or `beta` tag, such as `26.5.3.beta0-0`. The version is now visible as `26.5.3`.
 * Remove the misleading "use the -u option" hint from the `.sh` installer error shown when the install prefix already exists. (#1383)
 * Fix MSI builds on Windows failing when `SSL_CERT_FILE` points to a file that does not exist. (#1390)
-* Ensure that all outputs are do not include credentials embedded in any channel urls. (GHSA-g2fm-6fg4-cjwx)
+* Ensure that all outputs exclude credentials embedded in any channel urls. (GHSA-g2fm-6fg4-cjwx)
 
 ### Deprecations
 
