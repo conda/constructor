@@ -35,18 +35,15 @@
 
 ### Contributors
 
-* @danyeaw
+* @danyeaw made their first contribution in #1423
 * @isuruf
 * @kenodegard
 * @marcoesters
 * @hmaarrfk
-* @paoValle
+* @paoValle made their first contribution in #1377
 * @lrandersson
 * @soapy1
-* @psteyer
-* @conda-bot
-* @dependabot[bot]
-* @pre-commit-ci[bot]
+* @psteyer made their first contribution in #1424
 
 
 
