@@ -9,6 +9,7 @@ Authors are sorted alphabetically.
 * Cheng H. Lee
 * Chris Burr
 * Connor Martin
+* Dan Yeaw
 * Daniel Bast
 * Darryl Miles
 * David Laehnemann
@@ -48,6 +49,7 @@ Authors are sorted alphabetically.
 * Nehal J Wani
 * Nicola Soranzo
 * NixM0nk3y
+* Paolo Valletta
 * Paul Yim
 * Phil Elson
 * Pradipta Ghosh
@@ -68,6 +70,7 @@ Authors are sorted alphabetically.
 * Travis E. Oliphant
 * Travis Hathaway
 * Trent Nelson
+* Udo-Peter Steyer
 * Wolf Vollprecht
 * Wolfgang Ulmer
 * XuehaiPan

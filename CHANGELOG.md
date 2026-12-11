@@ -1,5 +1,52 @@
 [//]: # (current developments)
 
+## 2026-12-11   3.18.0:
+### Enhancements
+
+* Add support for the `linux-riscv64` platform and the `riscv64` selector. (#1391)
+* The `arm64` selector is now also true for `win-arm64`, matching `conda-build`. (#1392)
+* Add MSI completion text through `conclusion_text`, links through `conclusion_links`, and uninstall completion text through `uninstall_conclusion_text`. Require Briefcase 0.4.6 or newer. (#1401)
+* Prefer using SHA256 for SH installer integrity checks over MD5. Checksum failures now fail the installation instead of just issuing a warning. (#1400 via #1402)
+* Remove the upper bound on `ruamel.yaml`. (#1393)
+
+### Bug fixes
+
+* Fix the macOS and GLIBC minimum version checks in shell installers aborting with `invalid number
+  ''` when run with shells whose `printf` rejects missing arguments, such as busybox `ash` (the
+  default `sh` on many NAS and embedded Linux systems). Versions with fewer than three components
+  (e.g. `2.17`) are now parsed with `awk`, treating missing components as 0.
+* Fix an issue with MSI installers displaying version `0.0.0` when the version contains an `alpha` or `beta` tag, such as `26.5.3.beta0-0`. The version is now visible as `26.5.3`.
+* Remove the misleading "use the -u option" hint from the `.sh` installer error shown when the install prefix already exists. (#1383)
+* Fix MSI builds on Windows failing when `SSL_CERT_FILE` points to a file that does not exist. (#1390)
+* Ensure that all outputs exclude credentials embedded in any channel urls. (GHSA-g2fm-6fg4-cjwx)
+
+### Deprecations
+
+* Mark the `win_arm64` selector as deprecated. Use `win and arm64` instead. (#1392)
+* Drop Python 3.10. (#1396)
+
+### Docs
+
+* Update the docs dependencies, drop the pinned transitive dependencies, and build with Python 3.12. (#1423)
+
+### Other
+
+* Ensure compatibility with conda 27.3 by no longer importing the deprecated `conda.common.io.env_vars`. (#1321 via #1377)
+
+### Contributors
+
+* @danyeaw made their first contribution in #1423
+* @isuruf
+* @kenodegard
+* @marcoesters
+* @hmaarrfk
+* @paoValle made their first contribution in #1377
+* @lrandersson
+* @soapy1
+* @psteyer made their first contribution in #1424
+
+
+
 ## 2026-09-25   3.17.3:
 ### Bug fixes
 
