@@ -137,7 +137,7 @@ if conda_interface_type == "conda":
         used_repodata["packages.conda"] = {}
         used_repodata["removed"] = []
         used_repodata["packages"] = {
-            k: v for k, v in full_repodata["packages"].items() if v["name"] in NAV_APPS
+            k: deepcopy(v) for k, v in full_repodata["packages"].items() if v["name"] in NAV_APPS
         }
 
         # Minify the included repodata
@@ -179,14 +179,14 @@ if conda_interface_type == "conda":
 
     def write_repodata(cache_dir, url, used_repodata):
         # Avoid mutating the input dict
-        write_repodata = used_repodata.copy()
+        payload = used_repodata.copy()
 
         # In conda <23.1, the first line of the JSON should contain cache metadata
         # Choose an arbitrary old, expired date, so that conda will want to
         # immediately update it when not being run in offline mode
-        repodata_url = write_repodata.pop("_url", url).rstrip("/")
-        write_repodata.pop("_mod", None)
-        repodata = json.dumps(write_repodata, indent=2)
+        repodata_url = payload.pop("_url", url).rstrip("/")
+        payload.pop("_mod", None)
+        repodata = json.dumps(payload, indent=2)
         mod_time = "Mon, 07 Jan 2019 15:22:15 GMT"
         repodata_header = json.dumps(
             {
