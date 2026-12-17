@@ -7,6 +7,7 @@ import os
 import shutil
 import subprocess
 import sys
+import threading
 import time
 import warnings
 import xml.etree.ElementTree as ET
@@ -14,11 +15,13 @@ from contextlib import nullcontext
 from dataclasses import dataclass
 from datetime import timedelta
 from functools import cache
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from plistlib import load as plist_load
 from typing import TYPE_CHECKING
 
 import pytest
+import requests
 from conda.base.context import context
 from conda.core.prefix_data import PrefixData
 from ruamel.yaml import YAML
@@ -2308,3 +2311,131 @@ def test_docker_image_build(tmp_path, platform_conda_exe, init):
         # Each parametrized run leaves behind buildx cache layers; without pruning,
         # disk fills up across the 5 variants and later runs fail with ENOSPC.
         subprocess.run(["docker", "builder", "prune", "-f"], check=False)
+
+
+# Mock of a token-protected channel for examples/token_channel: a local HTTP
+# server that only serves a minimal conda-forge-backed repodata under
+# ``/t/<token>/chan/`` and answers 404 elsewhere, like a real token-protected
+# channel. The port must match examples/token_channel/construct.yaml.
+TOKEN_CHANNEL_TOKEN = "tk-1234-abcd"
+TOKEN_CHANNEL_PORT = 8765
+_CF_NOARCH_CHANNEL = "https://conda.anaconda.org/conda-forge/noarch"
+
+
+@pytest.fixture(scope="module")
+def token_channel():
+    """Serve a token-protected channel backed by conda-forge's tzdata on port 8765."""
+    resp = requests.get(f"{_CF_NOARCH_CHANNEL}/current_repodata.json", timeout=120)
+    resp.raise_for_status()
+    current = resp.json()
+
+    packages = {}
+    payload = {}
+    for section in ("packages", "packages.conda"):
+        entries = {
+            fn: meta
+            for fn, meta in current.get(section, {}).items()
+            if meta.get("name") == "tzdata"
+        }
+        payload[section] = entries
+        for fn in entries:
+            pkg = requests.get(f"{_CF_NOARCH_CHANNEL}/{fn}", timeout=120)
+            pkg.raise_for_status()
+            packages[f"noarch/{fn}"] = pkg.content
+    if not (payload["packages"] or payload["packages.conda"]):
+        pytest.skip("tzdata not found in conda-forge noarch repodata")
+    payload["info"] = {"subdir": "noarch"}
+    payload["removed"] = []
+    repodata = json.dumps(payload).encode()
+
+    def empty_repodata(subdir):
+        return json.dumps(
+            {
+                "info": {"subdir": subdir},
+                "packages": {},
+                "packages.conda": {},
+                "removed": [],
+            }
+        ).encode()
+
+    responses = {"noarch/repodata.json": repodata, "noarch/current_repodata.json": repodata}
+    try:
+        import zstandard
+
+        for key, value in list(responses.items()):
+            responses[key + ".zst"] = zstandard.ZstdCompressor().compress(value)
+    except ImportError:
+        pass
+
+    class TokenChannelHandler(BaseHTTPRequestHandler):
+        def _serve(self, send_body):
+            path = self.path.split("?", 1)[0]
+            prefix = f"/t/{TOKEN_CHANNEL_TOKEN}/chan/"
+            body = None
+            if path.startswith(prefix):
+                rel = path[len(prefix) :]
+                if rel in responses:
+                    body = responses[rel]
+                elif rel in packages:
+                    body = packages[rel]
+                elif rel.endswith("repodata.json"):
+                    body = empty_repodata(rel.split("/", 1)[0])
+            if body is None:
+                self.send_error(404)
+                return
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            if send_body:
+                self.wfile.write(body)
+
+        def do_GET(self):
+            self._serve(send_body=True)
+
+        def do_HEAD(self):
+            self._serve(send_body=False)
+
+        def log_message(self, *args):
+            pass
+
+    try:
+        server = ThreadingHTTPServer(("127.0.0.1", TOKEN_CHANNEL_PORT), TokenChannelHandler)
+    except OSError as exc:
+        pytest.skip(f"cannot bind 127.0.0.1:{TOKEN_CHANNEL_PORT}: {exc}")
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    yield
+    server.shutdown()
+    thread.join()
+
+
+@pytest.mark.parametrize(
+    "installer_type", installer_types_for_example(_example_path("token_channel"))
+)
+def test_example_token_channel(tmp_path, request, installer_type, token_channel):
+    """Building and installing from a token-protected channel must not leak the
+    token into the installed prefix (see conda/constructor#1428 and #1429)."""
+    input_path = _example_path("token_channel")
+    installer, install_dir = create_single_installer(
+        input_path,
+        tmp_path,
+        installer_type,
+        NO_PROXY="127.0.0.1,localhost",
+        no_proxy="127.0.0.1,localhost",
+    )
+    _run_installer(input_path, installer, install_dir, request=request, uninstall=False)
+
+    needle = TOKEN_CHANNEL_TOKEN.encode()
+    leaked = []
+    for path in install_dir.rglob("*"):
+        if not path.is_file():
+            continue
+        try:
+            with open(path, "rb") as fh:
+                while chunk := fh.read(1 << 20):
+                    if needle in chunk:
+                        leaked.append(path)
+                        break
+        except OSError:
+            continue
+    assert not leaked, f"token leaked into installed files: {leaked}"

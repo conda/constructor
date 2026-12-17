@@ -1,0 +1,23 @@
+# yaml-language-server: $schema=../../constructor/data/construct.schema.json
+"$schema": "../../constructor/data/construct.schema.json"
+
+# Regression test for https://github.com/conda/constructor/issues/1429 and
+# https://github.com/conda/constructor/issues/1428: the channel below only exists
+# under the token path. tests/test_examples.py serves a mock channel on
+# 127.0.0.1:8765 backed by conda-forge and checks that the build works and the
+# token does not leak into the installed prefix.
+name: TokenChannel
+version: 1.0
+
+installer_type: sh
+
+channels:
+  - http://127.0.0.1:8765/t/tk-1234-abcd/chan
+conda_default_channels: []
+
+specs:
+  - tzdata
+
+keep_pkgs: true
+initialize_by_default: false
+register_python: false

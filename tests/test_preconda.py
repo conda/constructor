@@ -131,3 +131,95 @@ def test_write_files_urls_strips_credentials(tmp_path, mocker, url):
 
     assert (tmp_path / "pkgs" / "urls").read_text() == f"{CLEAN_URL}#{MD5}\n"
     assert (tmp_path / "pkgs" / "urls.txt").read_text() == f"{CLEAN_URL}\n"
+
+
+def test_write_repodata_record_masked_token_url(tmp_path):
+    """conda 26.11 masks tokens as '<TOKEN>' in repodata_record.json; that must not crash.
+
+    See conda/constructor#1428. The anaconda-token segment in the URL must be
+    removed without corrupting the remaining URL.
+    """
+    download_dir = tmp_path / "download"
+    record_dir = download_dir / "foo-1.0-0" / "info"
+    record_dir.mkdir(parents=True)
+    url = "http://127.0.0.1:8765/t/<TOKEN>/chan/noarch/foo-1.0-0.conda"
+    channel = "http://127.0.0.1:8765/t/<TOKEN>/chan"
+    (record_dir / "repodata_record.json").write_text(json.dumps({"url": url, "channel": channel}))
+    info = {"_dists": ["foo-1.0-0.conda"], "_download_dir": str(download_dir)}
+    dst_dir = tmp_path / "pkgs"
+
+    write_repodata_record(info, str(dst_dir))
+
+    record = json.loads((dst_dir / "foo-1.0-0" / "info" / "repodata_record.json").read_text())
+    assert record["url"] == "http://127.0.0.1:8765/chan/noarch/foo-1.0-0.conda"
+    assert record["channel"] == "http://127.0.0.1:8765/chan"
+
+
+def test_write_index_cache_fetches_repodata_with_credentials(tmp_path, mocker):
+    """write_index_cache must fetch repodata from the channels that actually serve
+    the packages, i.e. before token removal, not the credential-free URLs left in
+    ``info`` by fcp.main. Otherwise the repodata request hits a 404.
+
+    See conda/constructor#1429.
+    """
+    from conda.models.records import PackageRecord
+
+    from constructor.conda_interface import PackageCacheRecord
+    from constructor.fcp import main as fcp_main
+
+    channel = "https://repo.example.com/t/tk-secret/main"
+    platform = "linux-64"
+    fn = "conda-1.0-0.conda"
+    url = f"{channel}/{platform}/{fn}"
+
+    prec = PackageRecord(
+        name="conda",
+        version="1.0",
+        build="0",
+        build_number=0,
+        channel=channel,
+        subdir=platform,
+        fn=fn,
+        url=url,
+        md5="0" * 32,
+    )
+    pc_rec = PackageCacheRecord.from_objects(
+        prec,
+        package_tarball_full_path=str(tmp_path / fn),
+        extracted_package_dir=str(tmp_path / fn[: -len(".conda")]),
+    )
+
+    mocker.patch("constructor.fcp._solve_precs", return_value=[prec])
+    mocker.patch("constructor.fcp._fetch", return_value=[pc_rec])
+    mocker.patch("constructor.fcp.check_duplicates_files", return_value=(0, 0, 0))
+
+    info = {
+        "name": "test",
+        "version": "1.0",
+        "channels": [channel],
+        "_input_dir": str(tmp_path),
+        "_download_dir": str(tmp_path),
+        "_platform": platform,
+    }
+    fcp_main(info)
+
+    fetched = []
+
+    def fake_get_repodata(url):
+        fetched.append(url)
+        if "tk-secret" not in url:
+            raise RuntimeError(f"repodata requested without token: {url}")
+        return {
+            "_url": url,
+            "info": {"subdir": url.rstrip("/").rsplit("/", 1)[-1]},
+            "packages": {},
+            "packages.conda": {fn: {"name": "conda"}},
+            "removed": [],
+        }
+
+    mocker.patch("constructor.preconda.get_repodata", side_effect=fake_get_repodata)
+    mocker.patch("constructor.preconda.write_repodata")
+
+    preconda.write_index_cache(info, str(tmp_path / "out"), [fn])
+
+    assert any("tk-secret" in url for url in fetched)
