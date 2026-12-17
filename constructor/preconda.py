@@ -26,15 +26,14 @@ from .conda_interface import (
     Dist,
     MatchSpec,
     PrefixData,
-    all_channel_urls,
     default_prefix,
-    get_repodata,
     write_repodata,
 )
 from .conda_interface import distro as conda_distro
 from .utils import (
     ensure_transmuted_ext,
     filename_dist,
+    get_channels_and_remaps,
     get_condarc_content,
     get_final_channels,
     get_final_url,
@@ -58,29 +57,15 @@ files = (
 )
 
 
-def write_index_cache(info: dict, dst_dir: str, used_packages: list[str]):
+def write_index_cache(info: dict, dst_dir: str):
     cache_dir = join(dst_dir, "cache")
 
     if not isdir(cache_dir):
         os.makedirs(cache_dir)
 
     _platforms = info["_platform"], "noarch"
-    _remap_configs = list(info.get("channels_remap", []))
-    _env_channels = []
-    for env_info in info.get("extra_envs", {}).values():
-        _remap_configs += env_info.get("channels_remap", [])
-        _env_channels += env_info.get("channels", [])
-
-    _remaps = {url["src"].rstrip("/"): url["dest"].rstrip("/") for url in _remap_configs}
-    _channels = [
-        url.rstrip("/")
-        for url in list(_remaps)
-        + info.get("channels", [])
-        + info.get("conda_default_channels", [])
-        + _env_channels
-    ]
-    _urls = all_channel_urls(_channels, subdirs=_platforms)
-    repodatas = {url: get_repodata(url) for url in _urls if url is not None}
+    _, _remaps = get_channels_and_remaps(info)
+    repodatas = dict(info.get("_repodata", {}))
 
     all_urls = info["_urls"].copy()
     for env_info in info.get("_extra_envs_info", {}).values():
@@ -104,11 +89,11 @@ def write_index_cache(info: dict, dst_dir: str, used_packages: list[str]):
             repodatas[dst][loc][fn] = repodatas[src][loc][fn]
     for src in _remaps:
         for subdir in _platforms:
-            del repodatas["%s/%s" % (src, subdir)]
+            repodatas.pop("%s/%s" % (src, subdir), None)
 
     for url, repodata in repodatas.items():
         if repodata is not None:
-            write_repodata(cache_dir, url, repodata, used_packages, info)
+            write_repodata(cache_dir, url, repodata)
 
     for cache_file in os.listdir(cache_dir):
         if not cache_file.endswith(".json"):
@@ -195,12 +180,7 @@ def write_files(info: dict, workspace: str):
         for url, _ in all_final_urls_md5s:
             fo.write("%s\n" % url)
 
-    all_dists = info["_dists"].copy()
-    for env_info in info.get("_extra_envs_info", {}).values():
-        all_dists += env_info["_dists"]
-    all_dists = list({dist: None for dist in all_dists})  # de-duplicate
-
-    write_index_cache(info, pkgs_dir, all_dists)
+    write_index_cache(info, pkgs_dir)
 
     # base environment conda-meta
     write_conda_meta(info, join(workspace, "conda-meta"), final_urls_md5s)

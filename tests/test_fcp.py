@@ -296,6 +296,10 @@ def test_main_info_has_no_credentials(tmp_path, mocker, channel):
     )
     mocker.patch("constructor.fcp._fetch", side_effect=lambda _, precs: [records[p] for p in precs])
     mocker.patch("constructor.fcp.check_duplicates_files", return_value=(0, 0, 0))
+    mocker.patch(
+        "constructor.fcp.get_repodata",
+        return_value={"packages": {}, "packages.conda": {}, "removed": []},
+    )
 
     info = {
         "name": "test",

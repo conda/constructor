@@ -144,6 +144,9 @@ def dump_info(info):
 
     # Packages installed in the environment running constructor.
     info["_build_environment_packages"] = get_build_env_records()
+    # the collected repodata is only needed to write the index cache, it is
+    # too large to be included in the info file
+    info = {key: value for key, value in info.items() if key != "_repodata"}
     outpath = info["_output_dir"] / "info.json"
     with outpath.open(mode="w") as f:
         json.dump(info, f, indent=2, default=_serialize)

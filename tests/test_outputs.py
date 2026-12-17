@@ -1,9 +1,10 @@
+import json
 from contextlib import nullcontext
 from pathlib import Path
 
 import pytest
 
-from constructor.build_outputs import _needed_hash_algorithms, dump_hash
+from constructor.build_outputs import _needed_hash_algorithms, dump_hash, dump_info
 
 TEST_FILES = {
     "test.txt": {
@@ -67,3 +68,18 @@ def test_hash_dump(tmp_path, algorithm, context):
 def test_hash_algorithms(build_outputs, expected_algorithms):
     info = {"build_outputs": build_outputs}
     assert _needed_hash_algorithms(info) == expected_algorithms
+
+
+def test_dump_info_excludes_repodata(tmp_path, mocker):
+    """The collected repodata is only needed to write the index cache, it must
+    not bloat the info.json output."""
+    mocker.patch("constructor.build_outputs.get_build_env_records", return_value=[])
+    info = {
+        "_output_dir": tmp_path,
+        "_repodata": {"https://repo.example.com/main/noarch": {"packages": {"foo": {}}}},
+    }
+
+    outpath = dump_info(info)
+
+    dumped = json.loads(outpath.read_text())
+    assert "_repodata" not in dumped

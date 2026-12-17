@@ -285,6 +285,31 @@ def remove_credentials(url: str) -> str:
     return remove_auth(split_anaconda_token(url)[0])
 
 
+def get_channels_and_remaps(info: dict) -> tuple[list[str], dict[str, str]]:
+    """Return the channels used by the installer and the channel remappings.
+
+    The channels include the sources of ``channels_remap``, the channels of the
+    base environment and of every extra environment.
+    """
+    remaps = {}
+    channels = []
+    for remap_configs in (
+        info.get("channels_remap", ()),
+        *(
+            env_config.get("channels_remap", ())
+            for env_config in info.get("extra_envs", {}).values()
+        ),
+    ):
+        for remap in remap_configs:
+            remaps[remap["src"].rstrip("/")] = remap["dest"].rstrip("/")
+            channels.append(remap["src"])
+    channels += list(info.get("channels", ()))
+    channels += list(info.get("conda_default_channels", ()))
+    for env_config in info.get("extra_envs", {}).values():
+        channels += list(env_config.get("channels", ()))
+    return [channel.rstrip("/") for channel in channels], remaps
+
+
 def get_final_channels(info):
     mapped_channels = []
     for channel in info.get("channels", []):

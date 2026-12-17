@@ -155,12 +155,56 @@ def test_write_repodata_record_masked_token_url(tmp_path):
     assert record["channel"] == "http://127.0.0.1:8765/chan"
 
 
-def test_write_index_cache_fetches_repodata_with_credentials(tmp_path, mocker):
-    """write_index_cache must fetch repodata from the channels that actually serve
-    the packages, i.e. before token removal, not the credential-free URLs left in
-    ``info`` by fcp.main. Otherwise the repodata request hits a 404.
+def test_trim_repodata_strips_credentials_from_metadata(tmp_path):
+    """The repodata cache metadata may reference the channel with its credentials.
 
-    See conda/constructor#1429.
+    Only the URL is stripped, the other metadata (the HTTP headers of the
+    response) is kept as it is.
+    """
+    from constructor.conda_interface import trim_repodata
+
+    full_repodata = {
+        "_url": "https://repo.example.com/t/tk-secret/main/noarch",
+        "_mod": "Mon, 07 Jan 2019 15:22:15 GMT",
+        "_etag": '"83832fb57d1847192eced1bedf1b6a5e"',
+        "_cache_control": "public, max-age=1200",
+        "info": {"subdir": "noarch"},
+        "packages": {
+            # only the applications are kept in the trimmed repodata
+            "notebook-1.0-0.tar.bz2": {
+                "name": "notebook",
+                "url": "https://repo.example.com/t/tk-secret/main/noarch/notebook-1.0-0.tar.bz2",
+            },
+        },
+        "packages.conda": {
+            "bar-1.0-0.conda": {
+                "name": "bar",
+                "url": "https://repo.example.com/t/tk-secret/main/noarch/bar-1.0-0.conda",
+            },
+        },
+        "removed": [],
+    }
+
+    trimmed = trim_repodata(full_repodata, ["bar-1.0-0.conda"], {"_download_dir": str(tmp_path)})
+
+    assert trimmed["_url"] == "https://repo.example.com/main/noarch"
+    assert trimmed["_mod"] == "Mon, 07 Jan 2019 15:22:15 GMT"
+    assert trimmed["_etag"] == '"83832fb57d1847192eced1bedf1b6a5e"'
+    assert trimmed["_cache_control"] == "public, max-age=1200"
+    assert trimmed["packages"]["notebook-1.0-0.tar.bz2"]["url"] == (
+        "https://repo.example.com/main/noarch/notebook-1.0-0.tar.bz2"
+    )
+    assert trimmed["packages.conda"]["bar-1.0-0.conda"]["url"] == (
+        "https://repo.example.com/main/noarch/bar-1.0-0.conda"
+    )
+
+
+def test_repodata_is_fetched_with_credentials(tmp_path, mocker):
+    """The repodata of the channels must be fetched while the channel credentials
+    are available, otherwise the request hits a 404 (conda/constructor#1429).
+
+    The collected repodata is keyed by the credential-free channel URL, so that
+    no credentials are needed (nor stored) later on.
     """
     from conda.models.records import PackageRecord
 
@@ -193,16 +237,6 @@ def test_write_index_cache_fetches_repodata_with_credentials(tmp_path, mocker):
     mocker.patch("constructor.fcp._fetch", return_value=[pc_rec])
     mocker.patch("constructor.fcp.check_duplicates_files", return_value=(0, 0, 0))
 
-    info = {
-        "name": "test",
-        "version": "1.0",
-        "channels": [channel],
-        "_input_dir": str(tmp_path),
-        "_download_dir": str(tmp_path),
-        "_platform": platform,
-    }
-    fcp_main(info)
-
     fetched = []
 
     def fake_get_repodata(url):
@@ -217,9 +251,31 @@ def test_write_index_cache_fetches_repodata_with_credentials(tmp_path, mocker):
             "removed": [],
         }
 
-    mocker.patch("constructor.preconda.get_repodata", side_effect=fake_get_repodata)
-    mocker.patch("constructor.preconda.write_repodata")
+    mocker.patch("constructor.fcp.get_repodata", side_effect=fake_get_repodata)
 
-    preconda.write_index_cache(info, str(tmp_path / "out"), [fn])
+    info = {
+        "name": "test",
+        "version": "1.0",
+        "channels": [channel],
+        "_input_dir": str(tmp_path),
+        "_download_dir": str(tmp_path),
+        "_platform": platform,
+    }
+    fcp_main(info)
 
     assert any("tk-secret" in url for url in fetched)
+    # the collected repodata is keyed by the credential-free channel URL
+    assert set(info["_repodata"]) == {
+        "https://repo.example.com/main/linux-64",
+        "https://repo.example.com/main/noarch",
+    }
+    for repodata in info["_repodata"].values():
+        assert "tk-secret" not in json.dumps(repodata)
+
+    # the index cache is written from the collected repodata
+    out_dir = tmp_path / "out"
+    preconda.write_index_cache(info, str(out_dir))
+    cache_files = list((out_dir / "cache").glob("*.json"))
+    assert cache_files
+    for cache_file in cache_files:
+        assert "tk-secret" not in cache_file.read_text()

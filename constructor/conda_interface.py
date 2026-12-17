@@ -13,7 +13,7 @@ from os.path import join
 
 from conda.gateways.disk import mkdir_p_sudo_safe
 
-from constructor.utils import hash_files
+from constructor.utils import hash_files, remove_credentials
 
 NAV_APPS = [
     "glueviz",
@@ -128,7 +128,8 @@ if conda_interface_type == "conda":
 
         return full_repodata
 
-    def write_repodata(cache_dir, url, full_repodata, used_packages, info):
+    def trim_repodata(full_repodata, used_packages, info):
+        """Return the part of ``full_repodata`` that the installer needs."""
         used_repodata = {
             k: full_repodata[k]
             for k in set(full_repodata.keys()) - {"packages", "packages.conda", "removed"}
@@ -143,7 +144,7 @@ if conda_interface_type == "conda":
         for package in used_packages:
             key = "packages.conda" if package.endswith(".conda") else "packages"
             if package in full_repodata.get(key, {}):
-                used_repodata[key][package] = full_repodata[key][package]
+                used_repodata[key][package] = deepcopy(full_repodata[key][package])
                 continue
             # If we're transcoding packages, fix-up the metadata
             if package.endswith(".conda"):
@@ -163,12 +164,29 @@ if conda_interface_type == "conda":
                 data["md5"] = hashes["md5"]
                 used_repodata[key][package] = data
 
+        # The cache metadata may reference the channel with its credentials:
+        # conda stores the URL it fetched the repodata from, and it can be a
+        # token-protected one. The other metadata (the HTTP headers of the
+        # response) does not carry credentials.
+        if used_repodata.get("_url"):
+            used_repodata["_url"] = remove_credentials(used_repodata["_url"])
+        for packages in (used_repodata["packages"], used_repodata["packages.conda"]):
+            for data in packages.values():
+                if data.get("url"):
+                    data["url"] = remove_credentials(data["url"])
+
+        return used_repodata
+
+    def write_repodata(cache_dir, url, used_repodata):
+        # Avoid mutating the input dict
+        write_repodata = used_repodata.copy()
+
         # In conda <23.1, the first line of the JSON should contain cache metadata
         # Choose an arbitrary old, expired date, so that conda will want to
         # immediately update it when not being run in offline mode
-        repodata_url = used_repodata.pop("_url", url).rstrip("/")
-        used_repodata.pop("_mod", None)
-        repodata = json.dumps(used_repodata, indent=2)
+        repodata_url = write_repodata.pop("_url", url).rstrip("/")
+        write_repodata.pop("_mod", None)
+        repodata = json.dumps(write_repodata, indent=2)
         mod_time = "Mon, 07 Jan 2019 15:22:15 GMT"
         repodata_header = json.dumps(
             {

@@ -21,7 +21,7 @@ from pathlib import Path
 from subprocess import check_call
 from typing import TYPE_CHECKING
 
-from constructor.utils import env_vars, filename_dist, remove_credentials
+from constructor.utils import env_vars, filename_dist, get_channels_and_remaps, remove_credentials
 
 from .conda_interface import (
     PackageCacheData,
@@ -35,8 +35,10 @@ from .conda_interface import (
     cc_platform,
     conda_context,
     conda_replace_context_default,
+    get_repodata,
     locate_prefix_by_name,
     read_paths_json,
+    trim_repodata,
 )
 
 if TYPE_CHECKING:
@@ -394,6 +396,28 @@ def _without_credentials(records):
     ]
 
 
+def _collect_repodata(info: dict, used_packages: list[str]) -> dict[str, dict]:
+    """Fetch the repodata of the channels used by the installer.
+
+    Channels may only be reachable with their credentials, so this must run
+    before the credentials are stripped from ``info``. The repodata is trimmed
+    to the packages in the installer and keyed by the credential-free channel
+    URL, which is the URL the installer uses.
+    """
+    channels, _ = get_channels_and_remaps(info)
+    _platforms = info["_platform"], "noarch"
+    repodata = {}
+    for url in all_channel_urls(channels, subdirs=_platforms):
+        public_url = remove_credentials(url)
+        if public_url in repodata:
+            continue
+        used_repodata = trim_repodata(get_repodata(url), used_packages, info)
+        # the fetched repodata may reference the channel with its credentials
+        used_repodata["_url"] = public_url
+        repodata[public_url] = used_repodata
+    return repodata
+
+
 def _fetch_precs(precs, download_dir, transmute_file_type=""):
     pc_recs = _fetch(download_dir, precs)
     # Constructor cache directory can have multiple packages from different
@@ -634,6 +658,16 @@ def main(info, verbose=True, dry_run=False, conda_exe: Path | None = None):
             base_needs_python,
         )
 
+        if not dry_run:
+            # The repodata of the channels is fetched here, while the channel
+            # credentials are still available. The repodata is trimmed and its
+            # URLs stripped, so that no credentials are exposed later.
+            used_packages = set(_base_env_dists)
+            for env_info in extra_envs_info.values():
+                used_packages.update(env_info["_dists"])
+            used_packages = list({dist: None for dist in used_packages})
+            info["_repodata"] = _collect_repodata(info, used_packages)
+
     # channels and channels_remap are expected to be already existing in the
     # info dictionary as part of the input. The channel information at this stage
     # might have credentials in them. Remove them here to avoid leaking them in
@@ -646,6 +680,17 @@ def main(info, verbose=True, dry_run=False, conda_exe: Path | None = None):
         }
         for remap in channels_remap
     ]
+    for env_config in info.get("extra_envs", {}).values():
+        env_config["channels"] = [
+            remove_credentials(channel) for channel in env_config.get("channels", ())
+        ]
+        env_config["channels_remap"] = [
+            {
+                "src": remove_credentials(remap["src"]),
+                "dest": remove_credentials(remap["dest"]),
+            }
+            for remap in env_config.get("channels_remap", ())
+        ]
     info["_all_pkg_records"] = pkg_records  # full PackageRecord objects
     info["_urls"] = _base_env_urls  # needed to mock the repodata cache
     info["_dists"] = _base_env_dists  # needed to tell conda what to install
