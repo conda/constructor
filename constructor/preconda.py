@@ -92,8 +92,7 @@ def write_index_cache(info: dict, dst_dir: str):
             repodatas.pop("%s/%s" % (src, subdir), None)
 
     for url, repodata in repodatas.items():
-        if repodata is not None:
-            write_repodata(cache_dir, url, repodata)
+        write_repodata(cache_dir, url, repodata)
 
     for cache_file in os.listdir(cache_dir):
         if not cache_file.endswith(".json"):

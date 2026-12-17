@@ -291,27 +291,32 @@ def remove_credentials(url: str) -> str:
     return remove_auth(split_anaconda_token(url)[0])
 
 
+def strip_channel_credentials(config: dict) -> None:
+    """Remove the credentials from the channels and remaps of a config, in place."""
+    config["channels"] = [remove_credentials(channel) for channel in config.get("channels", ())]
+    config["channels_remap"] = [
+        {"src": remove_credentials(remap["src"]), "dest": remove_credentials(remap["dest"])}
+        for remap in config.get("channels_remap", ())
+    ]
+
+
 def get_channels_and_remaps(info: dict) -> tuple[list[str], dict[str, str]]:
     """Return the channels used by the installer and the channel remappings.
 
     The channels include the sources of ``channels_remap``, the channels of the
     base environment and of every extra environment.
     """
+    extra_envs = list(info.get("extra_envs", {}).values())
     remaps = {}
     channels = []
-    for remap_configs in (
-        info.get("channels_remap", ()),
-        *(
-            env_config.get("channels_remap", ())
-            for env_config in info.get("extra_envs", {}).values()
-        ),
-    ):
-        for remap in remap_configs:
-            remaps[remap["src"].rstrip("/")] = remap["dest"].rstrip("/")
-            channels.append(remap["src"])
+    for config in [info, *extra_envs]:
+        for remap in config.get("channels_remap", ()):
+            src = remap["src"].rstrip("/")
+            remaps[src] = remap["dest"].rstrip("/")
+            channels.append(src)
     channels += list(info.get("channels", ()))
     channels += list(info.get("conda_default_channels", ()))
-    for env_config in info.get("extra_envs", {}).values():
+    for env_config in extra_envs:
         channels += list(env_config.get("channels", ()))
     return [channel.rstrip("/") for channel in channels], remaps
 
