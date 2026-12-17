@@ -281,7 +281,13 @@ def get_final_url(info, url):
 
 
 def remove_credentials(url: str) -> str:
-    """Remove the user, password and anaconda.org token from a URL."""
+    """Remove the user, password and anaconda.org token from a URL.
+
+    The result still locates the same file, so it can be stored and compared.
+    The ``<TOKEN>`` placeholder that conda writes to the package cache counts
+    as a token.
+    """
+    url = url.replace("/t/<TOKEN>", "", 1)
     return remove_auth(split_anaconda_token(url)[0])
 
 

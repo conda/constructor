@@ -11,13 +11,12 @@ from collections import defaultdict
 from pathlib import Path
 
 from conda.base.constants import UNKNOWN_CHANNEL
-from conda.common.url import remove_auth, split_anaconda_token
 from conda.core.prefix_data import PrefixData, PrefixGraph
 from conda.exports import default_prefix
 
 from . import __version__
 from ._types import BuildOutputs
-from .utils import hash_files
+from .utils import hash_files, remove_credentials
 
 logger = logging.getLogger(__name__)
 
@@ -190,7 +189,7 @@ def dump_lockfile(info, env="base"):
         if not url or url.startswith(UNKNOWN_CHANNEL):
             print("# no URL for: {}".format(record["fn"]))
             continue
-        url = remove_auth(split_anaconda_token(url)[0])
+        url = remove_credentials(url)
         hash_value = record.get("md5")
         lines.append(url + (f"#{hash_value}" if hash_value else ""))
 
