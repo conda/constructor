@@ -7,7 +7,12 @@ import pytest
 from conda.models.records import PackageRecord
 
 from constructor.conda_interface import PackageCacheRecord
-from constructor.fcp import check_duplicates, check_duplicates_files, exclude_packages
+from constructor.fcp import (
+    _select_fetched_records,
+    check_duplicates,
+    check_duplicates_files,
+    exclude_packages,
+)
 from constructor.fcp import main as fcp_main
 
 
@@ -316,3 +321,55 @@ def test_main_info_has_no_credentials(tmp_path, mocker, channel):
         key for key in set(info) if "secret" in json.dumps(_to_plain(info[key]), default=str)
     )
     assert not leaked
+
+
+def test_select_fetched_records_returns_only_solved_channel():
+    """The constructor cache is shared; records from other channels must not leak in."""
+    fn = "tzdata-2026e-h5d301ff_0.conda"
+    kwargs = dict(
+        name="tzdata",
+        version="2026e",
+        build="h5d301ff_0",
+        build_number=0,
+        subdir="noarch",
+        fn=fn,
+        md5="0" * 32,
+    )
+    prec = PackageRecord(
+        channel="https://example.com/t/tk-secret/chan",
+        url=f"https://example.com/t/tk-secret/chan/noarch/{fn}",
+        **kwargs,
+    )
+    # the cache holds the same package downloaded from another channel
+    foreign = PackageRecord(
+        channel="https://conda.anaconda.org/conda-forge",
+        url=f"https://conda.anaconda.org/conda-forge/noarch/{fn}",
+        **kwargs,
+    )
+    token_masked = PackageRecord(
+        channel="https://example.com/chan",
+        url=f"https://example.com/t/<TOKEN>/chan/noarch/{fn}",
+        **kwargs,
+    )
+    selected = _select_fetched_records([foreign, token_masked], [prec])
+    assert [record.url for record in selected] == [token_masked.url]
+
+
+def test_select_fetched_records_falls_back_to_fn():
+    fn = "tzdata-2026e-h5d301ff_0.conda"
+    kwargs = dict(
+        name="tzdata",
+        version="2026e",
+        build="h5d301ff_0",
+        build_number=0,
+        subdir="noarch",
+        fn=fn,
+        md5="0" * 32,
+    )
+    prec = PackageRecord(channel="https://example.com/chan", url=None, **kwargs)
+    record = PackageRecord(
+        channel="https://conda.anaconda.org/conda-forge",
+        url=f"https://conda.anaconda.org/conda-forge/noarch/{fn}",
+        **kwargs,
+    )
+    assert _select_fetched_records([record], [prec]) == [record]

@@ -140,6 +140,40 @@ platform: %(platform)s""",
             logger.debug("    %s", prec.fn)
 
 
+def _select_fetched_records(pc_recs, precs):
+    """Select the cache records that belong to the solved packages.
+
+    The constructor cache is shared between builds, so it may hold records for
+    the same package downloaded from another channel. The urls of the selected
+    records end up in the installer, so they must come from the channels that
+    were actually used. The solved package and the cached record are matched on
+    the credential-free URL, because the cached record may carry the credentials
+    (or the ``<TOKEN>`` placeholder) while the packages in the cache are the
+    same file either way.
+    """
+    url_by_fn = {p.fn: remove_credentials(p.url) for p in precs if getattr(p, "url", None)}
+    selected, matched = [], set()
+    for record in pc_recs:
+        if (
+            record.fn in url_by_fn
+            and getattr(record, "url", None)
+            and remove_credentials(record.url) == url_by_fn[record.fn]
+            and record.fn not in matched
+        ):
+            selected.append(record)
+            matched.add(record.fn)
+    # fall back to the filename for records that could not be matched by URL
+    for prec in precs:
+        if prec.fn in matched:
+            continue
+        for record in pc_recs:
+            if record.fn == prec.fn:
+                selected.append(record)
+                matched.add(prec.fn)
+                break
+    return selected
+
+
 def _fetch(download_dir, precs):
     assert conda_context.pkgs_dirs[0] == download_dir
     pc = PackageCacheData.first_writable()
@@ -420,10 +454,7 @@ def _collect_repodata(info: dict, used_packages: list[str]) -> dict[str, dict]:
 
 def _fetch_precs(precs, download_dir, transmute_file_type=""):
     pc_recs = _fetch(download_dir, precs)
-    # Constructor cache directory can have multiple packages from different
-    # installer creations. Filter out those which the solver picked.
-    precs_fns = [x.fn for x in precs]
-    pc_recs = _without_credentials([x for x in pc_recs if x.fn in precs_fns])
+    pc_recs = _without_credentials(_select_fetched_records(pc_recs, precs))
     _urls = [(pc_rec.url, pc_rec.md5) for pc_rec in pc_recs]
     has_conda = any(pc_rec.name == "conda" for pc_rec in pc_recs)
 
