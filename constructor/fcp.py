@@ -158,25 +158,26 @@ def _select_fetched_records(pc_recs, precs):
     same file either way.
     """
     url_by_fn = {p.fn: remove_credentials(p.url) for p in precs if getattr(p, "url", None)}
-    selected, matched = [], set()
+    pc_by_fn = {}
+    pc_by_fn_url = {}
     for record in pc_recs:
-        if (
-            record.fn in url_by_fn
-            and getattr(record, "url", None)
-            and remove_credentials(record.url) == url_by_fn[record.fn]
-            and record.fn not in matched
-        ):
-            selected.append(record)
-            matched.add(record.fn)
-    # fall back to the filename for records that could not be matched by URL
+        pc_by_fn.setdefault(record.fn, record)
+        if getattr(record, "url", None):
+            pc_by_fn_url.setdefault((record.fn, remove_credentials(record.url)), record)
+    selected = []
+    matched = set()
     for prec in precs:
         if prec.fn in matched:
             continue
-        for record in pc_recs:
-            if record.fn == prec.fn:
-                selected.append(record)
-                matched.add(prec.fn)
-                break
+        record = None
+        if prec.fn in url_by_fn:
+            record = pc_by_fn_url.get((prec.fn, url_by_fn[prec.fn]))
+        if record is None:
+            # fall back to the filename for records that could not be matched by URL
+            record = pc_by_fn.get(prec.fn)
+        if record is not None:
+            selected.append(record)
+            matched.add(prec.fn)
     return selected
 
 
