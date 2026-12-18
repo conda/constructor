@@ -293,11 +293,13 @@ def remove_credentials(url: str) -> str:
 
 def strip_channel_credentials(config: dict) -> None:
     """Remove the credentials from the channels and remaps of a config, in place."""
-    config["channels"] = [remove_credentials(channel) for channel in config.get("channels", ())]
-    config["channels_remap"] = [
-        {"src": remove_credentials(remap["src"]), "dest": remove_credentials(remap["dest"])}
-        for remap in config.get("channels_remap", ())
-    ]
+    if "channels" in config:
+        config["channels"] = [remove_credentials(channel) for channel in config["channels"]]
+    if "channels_remap" in config:
+        config["channels_remap"] = [
+            {"src": remove_credentials(remap["src"]), "dest": remove_credentials(remap["dest"])}
+            for remap in config["channels_remap"]
+        ]
 
 
 def get_channels_and_remaps(info: dict) -> tuple[list[str], dict[str, str]]:
