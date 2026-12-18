@@ -51,6 +51,8 @@ if TYPE_CHECKING:
     from collections.abc import Iterable
     from typing import Literal
 
+    from conda.models.records import PackageRecord
+
     from .conda_interface import PackageCacheRecord
 
 logger = logging.getLogger(__name__)
@@ -146,7 +148,7 @@ platform: %(platform)s""",
             logger.debug("    %s", prec.fn)
 
 
-def _select_fetched_records(pc_recs, precs):
+def _select_fetched_records(pc_recs: PackageCacheRecord, precs: PackageRecord):
     """Select the cache records that belong to the solved packages.
 
     The constructor cache is shared between builds, so it may hold records for
