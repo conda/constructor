@@ -17,6 +17,7 @@ from constructor.utils import (
     hash_files,
     identify_conda_exe,
     make_VIProductVersion,
+    remove_credentials,
     shortcuts_flags,
     win_str_esc,
 )
@@ -195,6 +196,52 @@ def test_get_final_url_remaps_credentialed_channel(src):
     final_url = get_final_url(info, f"{src}/linux-64/foo-1.0-0.conda")
 
     assert final_url == "https://mirror.example.com/main/linux-64/foo-1.0-0.conda"
+
+
+@pytest.mark.parametrize(
+    "url,expected",
+    [
+        pytest.param(
+            "https://repo.example.com/main/linux-64/foo-1.0-0.conda",
+            "https://repo.example.com/main/linux-64/foo-1.0-0.conda",
+            id="clean",
+        ),
+        pytest.param(
+            "https://user:secret@repo.example.com/main/linux-64/foo-1.0-0.conda",
+            "https://repo.example.com/main/linux-64/foo-1.0-0.conda",
+            id="basic-auth",
+        ),
+        pytest.param(
+            "https://repo.example.com/t/tk-abc123/main/linux-64/foo-1.0-0.conda",
+            "https://repo.example.com/main/linux-64/foo-1.0-0.conda",
+            id="token",
+        ),
+        pytest.param(
+            "https://repo.example.com/t/<TOKEN>/main/linux-64/foo-1.0-0.conda",
+            "https://repo.example.com/main/linux-64/foo-1.0-0.conda",
+            id="masked-token",
+        ),
+        pytest.param(
+            "https://user:secret@repo.example.com/t/<TOKEN>/main/linux-64/foo-1.0-0.conda",
+            "https://repo.example.com/main/linux-64/foo-1.0-0.conda",
+            id="basic-auth-and-masked-token",
+        ),
+        pytest.param(
+            "http://127.0.0.1:8765/t/<TOKEN>/chan/noarch/foo-1.0-0.conda",
+            "http://127.0.0.1:8765/chan/noarch/foo-1.0-0.conda",
+            id="masked-token-with-port",
+        ),
+    ],
+)
+def test_remove_credentials(url, expected):
+    """The credentials are removed and the result still locates the same file.
+
+    conda 26.11 writes the ``<TOKEN>`` placeholder to the package cache.
+    """
+    clean = remove_credentials(url)
+
+    assert clean == expected
+    assert remove_credentials(clean) == clean
 
 
 def _mock_identify_commands(mocker, version_output, help_output=""):

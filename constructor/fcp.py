@@ -21,7 +21,14 @@ from pathlib import Path
 from subprocess import check_call
 from typing import TYPE_CHECKING
 
-from constructor.utils import env_vars, filename_dist, remove_credentials
+from constructor.utils import (
+    env_vars,
+    filename_dist,
+    get_channels_and_remaps,
+    hash_files,
+    remove_credentials,
+    strip_channel_credentials,
+)
 
 from .conda_interface import (
     PackageCacheData,
@@ -35,13 +42,17 @@ from .conda_interface import (
     cc_platform,
     conda_context,
     conda_replace_context_default,
+    get_repodata,
     locate_prefix_by_name,
     read_paths_json,
+    trim_repodata,
 )
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
     from typing import Literal
+
+    from conda.models.records import PackageRecord
 
     from .conda_interface import PackageCacheRecord
 
@@ -136,6 +147,41 @@ platform: %(platform)s""",
             logger.debug("    %s (latest: %s)", prec.fn, more_recent_version)
         else:
             logger.debug("    %s", prec.fn)
+
+
+def _select_fetched_records(pc_recs: PackageCacheRecord, precs: PackageRecord):
+    """Select the cache records that belong to the solved packages.
+
+    The constructor cache is shared between builds, so it may hold records for
+    the same package downloaded from another channel. The urls of the selected
+    records end up in the installer, so they must come from the channels that
+    were actually used. The solved package and the cached record are matched on
+    the credential-free URL, because the cached record may carry the credentials
+    (or the ``<TOKEN>`` placeholder) while the packages in the cache are the
+    same file either way.
+    """
+    url_by_fn = {p.fn: remove_credentials(p.url) for p in precs if getattr(p, "url", None)}
+    pc_by_fn = {}
+    pc_by_fn_url = {}
+    for record in pc_recs:
+        pc_by_fn.setdefault(record.fn, record)
+        if getattr(record, "url", None):
+            pc_by_fn_url.setdefault((record.fn, remove_credentials(record.url)), record)
+    selected = []
+    matched = set()
+    for prec in precs:
+        if prec.fn in matched:
+            continue
+        record = None
+        if prec.fn in url_by_fn:
+            record = pc_by_fn_url.get((prec.fn, url_by_fn[prec.fn]))
+        if record is None:
+            # fall back to the filename for records that could not be matched by URL
+            record = pc_by_fn.get(prec.fn)
+        if record is not None:
+            selected.append(record)
+            matched.add(prec.fn)
+    return selected
 
 
 def _fetch(download_dir, precs):
@@ -394,12 +440,31 @@ def _without_credentials(records):
     ]
 
 
+def _collect_repodata(info: dict, used_packages: Iterable[str]) -> dict[str, dict]:
+    """Fetch the repodata of the channels used by the installer.
+
+    Channels may only be reachable with their credentials, so this must run
+    before the credentials are stripped from ``info``. The repodata is trimmed
+    to the packages in the installer and keyed by the credential-free channel
+    URL, which is the URL the installer uses.
+    """
+    channels, _ = get_channels_and_remaps(info)
+    _platforms = info["_platform"], "noarch"
+    repodata = {}
+    for url in all_channel_urls(channels, subdirs=_platforms):
+        public_url = remove_credentials(url)
+        if public_url in repodata:
+            continue
+        used_repodata = trim_repodata(get_repodata(url), used_packages, info)
+        # the fetched repodata may reference the channel with its credentials
+        used_repodata["_url"] = public_url
+        repodata[public_url] = used_repodata
+    return repodata
+
+
 def _fetch_precs(precs, download_dir, transmute_file_type=""):
     pc_recs = _fetch(download_dir, precs)
-    # Constructor cache directory can have multiple packages from different
-    # installer creations. Filter out those which the solver picked.
-    precs_fns = [x.fn for x in precs]
-    pc_recs = _without_credentials([x for x in pc_recs if x.fn in precs_fns])
+    pc_recs = _without_credentials(_select_fetched_records(pc_recs, precs))
     _urls = [(pc_rec.url, pc_rec.md5) for pc_rec in pc_recs]
     has_conda = any(pc_rec.name == "conda" for pc_rec in pc_recs)
 
@@ -417,14 +482,22 @@ def _fetch_precs(precs, download_dir, transmute_file_type=""):
                 new_file_name = "%s%s" % (dist[:-8], transmute_file_type)
                 new_dists.append(new_file_name)
                 new_file_name = join(download_dir, new_file_name)
-                if os.path.exists(new_file_name):
-                    continue
-                logger.info("transmuting %s", dist)
-                conda_package_handling.api.transmute(
-                    os.path.join(download_dir, dist),
-                    transmute_file_type,
-                    out_folder=download_dir,
-                )
+                if not os.path.exists(new_file_name):
+                    logger.info("transmuting %s", dist)
+                    conda_package_handling.api.transmute(
+                        os.path.join(download_dir, dist),
+                        transmute_file_type,
+                        out_folder=download_dir,
+                    )
+                # The installer ships the transmuted archive, so its URL and checksum
+                # must identify that archive rather than the downloaded .tar.bz2.
+                for index, (url, md5) in enumerate(_urls):
+                    if basename(url) == dist:
+                        _urls[index] = (
+                            url[: -len(".tar.bz2")] + transmute_file_type,
+                            hash_files([new_file_name], ["md5"])["md5"],
+                        )
+                        break
             else:
                 new_dists.append(dist)
         dists = new_dists
@@ -634,18 +707,21 @@ def main(info, verbose=True, dry_run=False, conda_exe: Path | None = None):
             base_needs_python,
         )
 
+        if not dry_run:
+            # The repodata of the channels is fetched here, while the channel
+            # credentials are still available. The repodata is trimmed and its
+            # URLs stripped, so that no credentials are exposed later.
+            used_packages = set(_base_env_dists)
+            for env_info in extra_envs_info.values():
+                used_packages.update(env_info["_dists"])
+            info["_repodata"] = _collect_repodata(info, used_packages)
+
     # channels and channels_remap are expected to be already existing in the
     # info dictionary as part of the input. The channel information at this stage
     # might have credentials in them. Remove them here to avoid leaking them in
     # the installer later in the process.
-    info["channels"] = [remove_credentials(channel) for channel in info.get("channels", ())]
-    info["channels_remap"] = [
-        {
-            "src": remove_credentials(remap["src"]),
-            "dest": remove_credentials(remap["dest"]),
-        }
-        for remap in channels_remap
-    ]
+    for config in [info, *info.get("extra_envs", {}).values()]:
+        strip_channel_credentials(config)
     info["_all_pkg_records"] = pkg_records  # full PackageRecord objects
     info["_urls"] = _base_env_urls  # needed to mock the repodata cache
     info["_dists"] = _base_env_dists  # needed to tell conda what to install

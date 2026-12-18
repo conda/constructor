@@ -26,18 +26,18 @@ from .conda_interface import (
     Dist,
     MatchSpec,
     PrefixData,
-    all_channel_urls,
     default_prefix,
-    get_repodata,
     write_repodata,
 )
 from .conda_interface import distro as conda_distro
 from .utils import (
     ensure_transmuted_ext,
     filename_dist,
+    get_channels_and_remaps,
     get_condarc_content,
     get_final_channels,
     get_final_url,
+    hash_files,
     shortcuts_flags,
 )
 
@@ -58,29 +58,15 @@ files = (
 )
 
 
-def write_index_cache(info: dict, dst_dir: str, used_packages: list[str]):
+def write_index_cache(info: dict, dst_dir: str):
     cache_dir = join(dst_dir, "cache")
 
     if not isdir(cache_dir):
         os.makedirs(cache_dir)
 
     _platforms = info["_platform"], "noarch"
-    _remap_configs = list(info.get("channels_remap", []))
-    _env_channels = []
-    for env_info in info.get("extra_envs", {}).values():
-        _remap_configs += env_info.get("channels_remap", [])
-        _env_channels += env_info.get("channels", [])
-
-    _remaps = {url["src"].rstrip("/"): url["dest"].rstrip("/") for url in _remap_configs}
-    _channels = [
-        url.rstrip("/")
-        for url in list(_remaps)
-        + info.get("channels", [])
-        + info.get("conda_default_channels", [])
-        + _env_channels
-    ]
-    _urls = all_channel_urls(_channels, subdirs=_platforms)
-    repodatas = {url: get_repodata(url) for url in _urls if url is not None}
+    _, _remaps = get_channels_and_remaps(info)
+    repodatas = dict(info.get("_repodata", {}))
 
     all_urls = info["_urls"].copy()
     for env_info in info.get("_extra_envs_info", {}).values():
@@ -101,14 +87,28 @@ def write_index_cache(info: dict, dst_dir: str, used_packages: list[str]):
                     "removed": [],
                 }
             loc = "packages.conda" if fn.endswith(".conda") else "packages"
-            repodatas[dst][loc][fn] = repodatas[src][loc][fn]
+            try:
+                package = repodatas[src][loc][fn]
+            except KeyError:
+                # The cached URL may name the downloaded archive while the cache
+                # entry names its transmuted form, or vice versa. Look up the
+                # equivalent entry in the other package format.
+                if fn.endswith(".tar.bz2"):
+                    fn = fn[: -len(".tar.bz2")] + ".conda"
+                    loc = "packages.conda"
+                elif fn.endswith(".conda"):
+                    fn = fn[: -len(".conda")] + ".tar.bz2"
+                    loc = "packages"
+                else:
+                    raise
+                package = repodatas[src][loc][fn]
+            repodatas[dst][loc][fn] = package
     for src in _remaps:
         for subdir in _platforms:
-            del repodatas["%s/%s" % (src, subdir)]
+            repodatas.pop("%s/%s" % (src, subdir), None)
 
     for url, repodata in repodatas.items():
-        if repodata is not None:
-            write_repodata(cache_dir, url, repodata, used_packages, info)
+        write_repodata(cache_dir, url, repodata)
 
     for cache_file in os.listdir(cache_dir):
         if not cache_file.endswith(".json"):
@@ -195,12 +195,7 @@ def write_files(info: dict, workspace: str):
         for url, _ in all_final_urls_md5s:
             fo.write("%s\n" % url)
 
-    all_dists = info["_dists"].copy()
-    for env_info in info.get("_extra_envs_info", {}).values():
-        all_dists += env_info["_dists"]
-    all_dists = list({dist: None for dist in all_dists})  # de-duplicate
-
-    write_index_cache(info, pkgs_dir, all_dists)
+    write_index_cache(info, pkgs_dir)
 
     # base environment conda-meta
     write_conda_meta(info, join(workspace, "conda-meta"), final_urls_md5s)
@@ -292,8 +287,21 @@ def write_repodata_record(info: dict, dst_dir: str):
         with open(record_file_src) as rf:
             rr_json = json.load(rf)
 
-        rr_json["url"] = get_final_url(info, rr_json["url"])
-        rr_json["channel"] = get_final_url(info, rr_json["channel"])
+        archive = join(info["_download_dir"], filename_dist(dist))
+        if os.path.isfile(archive) and rr_json.get("fn") != filename_dist(dist):
+            # Transmutation changed the archive after conda wrote this record.
+            # Update the record to describe the archive shipped in the installer.
+            fn = filename_dist(dist)
+            rr_json["fn"] = fn
+            rr_json["size"] = os.path.getsize(archive)
+            checksums = hash_files([archive], ["md5", "sha256"])
+            rr_json["md5"] = checksums["md5"]
+            rr_json["sha256"] = checksums["sha256"]
+            rr_json["channel"] = get_final_url(info, rr_json["channel"])
+            rr_json["url"] = f"{rr_json['channel']}/{fn}"
+        else:
+            rr_json["url"] = get_final_url(info, rr_json["url"])
+            rr_json["channel"] = get_final_url(info, rr_json["channel"])
 
         if not isdir(join(dst_dir, _dist, "info")):
             os.makedirs(join(dst_dir, _dist, "info"))

@@ -11,13 +11,12 @@ from collections import defaultdict
 from pathlib import Path
 
 from conda.base.constants import UNKNOWN_CHANNEL
-from conda.common.url import remove_auth, split_anaconda_token
 from conda.core.prefix_data import PrefixData, PrefixGraph
 from conda.exports import default_prefix
 
 from . import __version__
 from ._types import BuildOutputs
-from .utils import hash_files
+from .utils import hash_files, remove_credentials
 
 logger = logging.getLogger(__name__)
 
@@ -144,6 +143,9 @@ def dump_info(info):
 
     # Packages installed in the environment running constructor.
     info["_build_environment_packages"] = get_build_env_records()
+    # the collected repodata is only needed to write the index cache, it is
+    # too large to be included in the info file
+    info = {key: value for key, value in info.items() if key != "_repodata"}
     outpath = info["_output_dir"] / "info.json"
     with outpath.open(mode="w") as f:
         json.dump(info, f, indent=2, default=_serialize)
@@ -187,7 +189,7 @@ def dump_lockfile(info, env="base"):
         if not url or url.startswith(UNKNOWN_CHANNEL):
             print("# no URL for: {}".format(record["fn"]))
             continue
-        url = remove_auth(split_anaconda_token(url)[0])
+        url = remove_credentials(url)
         hash_value = record.get("md5")
         lines.append(url + (f"#{hash_value}" if hash_value else ""))
 
