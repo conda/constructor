@@ -2322,21 +2322,26 @@ TOKEN_CHANNEL_PORT = 8765
 _CF_NOARCH_CHANNEL = "https://conda.anaconda.org/conda-forge/noarch"
 
 
-@pytest.fixture(scope="module")
-def token_channel():
-    """Serve a token-protected channel backed by conda-forge's tzdata on port 8765."""
-    resp = requests.get(f"{_CF_NOARCH_CHANNEL}/current_repodata.json", timeout=120)
+@pytest.fixture(scope="module", params=[(False, False), (True, True)])
+def token_channel(request):
+    """Serve a token-protected channel backed by conda-forge's tzdata."""
+    remap, transmute = request.param
+    resp = requests.get(f"{_CF_NOARCH_CHANNEL}/repodata.json", timeout=120)
     resp.raise_for_status()
-    current = resp.json()
+    repodata = resp.json()
 
     packages = {}
     payload = {}
     for section in ("packages", "packages.conda"):
         entries = {
             fn: meta
-            for fn, meta in current.get(section, {}).items()
+            for fn, meta in repodata.get(section, {}).items()
             if meta.get("name") == "tzdata"
         }
+        if transmute:
+            entries = {fn: meta for fn, meta in entries.items() if fn.endswith(".tar.bz2")}
+        else:
+            entries = {fn: meta for fn, meta in entries.items() if fn.endswith(".conda")}
         payload[section] = entries
         for fn in entries:
             pkg = requests.get(f"{_CF_NOARCH_CHANNEL}/{fn}", timeout=120)
@@ -2370,16 +2375,21 @@ def token_channel():
     class TokenChannelHandler(BaseHTTPRequestHandler):
         def _serve(self, send_body):
             path = self.path.split("?", 1)[0]
-            prefix = f"/t/{TOKEN_CHANNEL_TOKEN}/chan/"
+            prefixes = (
+                f"/t/{TOKEN_CHANNEL_TOKEN}/chan/",
+                "/mirror/chan/",
+            )
             body = None
-            if path.startswith(prefix):
-                rel = path[len(prefix) :]
-                if rel in responses:
-                    body = responses[rel]
-                elif rel in packages:
-                    body = packages[rel]
-                elif rel.endswith("repodata.json"):
-                    body = empty_repodata(rel.split("/", 1)[0])
+            for prefix in prefixes:
+                if path.startswith(prefix):
+                    rel = path[len(prefix) :]
+                    if rel in responses:
+                        body = responses[rel]
+                    elif rel in packages:
+                        body = packages[rel]
+                    elif rel.endswith("repodata.json"):
+                        body = empty_repodata(rel.split("/", 1)[0])
+                    break
             if body is None:
                 self.send_error(404)
                 return
@@ -2404,7 +2414,7 @@ def token_channel():
         pytest.skip(f"cannot bind 127.0.0.1:{TOKEN_CHANNEL_PORT}: {exc}")
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
-    yield
+    yield remap, transmute
     server.shutdown()
     thread.join()
 
@@ -2415,6 +2425,7 @@ def token_channel():
 def test_example_token_channel(tmp_path, request, installer_type, token_channel):
     """Building and installing from a token-protected channel must not leak the
     token into the installed prefix (see conda/constructor#1428 and #1429)."""
+    remap, transmute = token_channel
     input_path = _example_path("token_channel")
     installer, install_dir = create_single_installer(
         input_path,
@@ -2422,12 +2433,15 @@ def test_example_token_channel(tmp_path, request, installer_type, token_channel)
         installer_type,
         NO_PROXY="127.0.0.1,localhost",
         no_proxy="127.0.0.1,localhost",
+        TOKEN_CHANNEL_REMAP="1" if remap else "",
+        TOKEN_CHANNEL_TRANSMUTE="1" if transmute else "",
     )
     _run_installer(input_path, installer, install_dir, request=request, uninstall=False)
 
     needle = TOKEN_CHANNEL_TOKEN.encode()
     leaked = []
-    for path in install_dir.rglob("*"):
+    paths = install_dir.rglob("*")
+    for path in paths:
         if not path.is_file():
             continue
         try:

@@ -8,6 +8,7 @@ from conda.models.records import PackageRecord
 
 from constructor.conda_interface import PackageCacheRecord
 from constructor.fcp import (
+    _fetch_precs,
     _select_fetched_records,
     check_duplicates,
     check_duplicates_files,
@@ -321,6 +322,36 @@ def test_main_info_has_no_credentials(tmp_path, mocker, channel):
         key for key in set(info) if "secret" in json.dumps(_to_plain(info[key]), default=str)
     )
     assert not leaked
+
+
+def test_fetch_precs_updates_urls_for_transmuted_package(tmp_path, mocker):
+    """The URL and hash must identify the transmuted archive in the installer."""
+    fn = "tzdata-2022f-h191b570_0.tar.bz2"
+    transmuted_fn = "tzdata-2022f-h191b570_0.conda"
+    prec = PackageRecord(
+        name="tzdata",
+        version="2022f",
+        build="h191b570_0",
+        build_number=0,
+        channel="https://example.com/channel",
+        subdir="noarch",
+        fn=fn,
+        url=f"https://example.com/channel/noarch/{fn}",
+        md5="0" * 32,
+    )
+    pc_rec = PackageCacheRecord.from_objects(
+        prec,
+        package_tarball_full_path=str(tmp_path / fn),
+        extracted_package_dir=str(tmp_path / fn[: -len(".tar.bz2")]),
+    )
+    mocker.patch("constructor.fcp._fetch", return_value=[pc_rec])
+    mocker.patch("constructor.fcp.hash_files", return_value={"md5": "1" * 32})
+    mocker.patch("constructor.fcp.os.path.exists", return_value=False)
+
+    _, urls, dists, _ = _fetch_precs([prec], str(tmp_path), transmute_file_type=".conda")
+
+    assert dists == [transmuted_fn]
+    assert urls == [(f"https://example.com/channel/noarch/{transmuted_fn}", "1" * 32)]
 
 
 def test_select_fetched_records_returns_only_solved_channel():

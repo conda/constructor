@@ -133,6 +133,83 @@ def test_write_files_urls_strips_credentials(tmp_path, mocker, url):
     assert (tmp_path / "pkgs" / "urls.txt").read_text() == f"{CLEAN_URL}\n"
 
 
+def test_write_repodata_record_uses_remapped_transmuted_package(tmp_path):
+    """The cache record must describe the archive included in the installer."""
+    download_dir = tmp_path / "download"
+    record_dir = download_dir / "tzdata-1.0-0" / "info"
+    record_dir.mkdir(parents=True)
+    original_url = "http://127.0.0.1:8765/chan/noarch/tzdata-1.0-0.tar.bz2"
+    record = {
+        "url": original_url,
+        "channel": "http://127.0.0.1:8765/chan/noarch",
+        "fn": "tzdata-1.0-0.tar.bz2",
+    }
+    (record_dir / "repodata_record.json").write_text(json.dumps(record))
+    archive = download_dir / "tzdata-1.0-0.conda"
+    archive.write_bytes(b"transmuted package")
+    info = {
+        "_dists": ["tzdata-1.0-0.conda"],
+        "_download_dir": str(download_dir),
+        "channels_remap": [
+            {
+                "src": "http://127.0.0.1:8765/chan",
+                "dest": "http://127.0.0.1:8765/mirror/chan",
+            }
+        ],
+    }
+
+    write_repodata_record(info, str(tmp_path / "pkgs"))
+
+    written = json.loads(
+        (tmp_path / "pkgs" / "tzdata-1.0-0" / "info" / "repodata_record.json").read_text()
+    )
+    assert written["fn"] == "tzdata-1.0-0.conda"
+    assert written["url"] == ("http://127.0.0.1:8765/mirror/chan/noarch/tzdata-1.0-0.conda")
+    assert written["channel"] == "http://127.0.0.1:8765/mirror/chan/noarch"
+    assert written["size"] == archive.stat().st_size
+    assert written["md5"] != record.get("md5")
+
+
+@pytest.mark.parametrize(
+    ("original_fn", "cached_fn", "cached_loc"),
+    [
+        ("tzdata-1.0-0.tar.bz2", "tzdata-1.0-0.conda", "packages.conda"),
+        ("tzdata-1.0-0.conda", "tzdata-1.0-0.tar.bz2", "packages"),
+    ],
+)
+def test_write_index_cache_remapped_transmuted_package(
+    tmp_path, original_fn, cached_fn, cached_loc
+):
+    """A transmuted package must be copied to the remapped channel under its new name."""
+    src = "file:///tmp/channel"
+    dst = "https://mirror.example.com/main"
+    info = {
+        "_platform": "linux-64",
+        "channels_remap": [{"src": src, "dest": dst}],
+        "_urls": [(f"{src}/noarch/{original_fn}", MD5)],
+        "_dists": [cached_fn],
+        "_repodata": {
+            f"{src}/noarch": {
+                "_url": f"{src}/noarch",
+                "info": {"subdir": "noarch"},
+                "packages": {},
+                "packages.conda": {},
+                "removed": [],
+            }
+        },
+    }
+    info["_repodata"][f"{src}/noarch"][cached_loc][cached_fn] = {"name": "tzdata"}
+
+    preconda.write_index_cache(info, str(tmp_path))
+
+    cache_files = list((tmp_path / "cache").glob("*.json"))
+    assert len(cache_files) == 1
+    cache = json.loads(cache_files[0].read_text())
+    assert cache[cached_loc] == {cached_fn: {"name": "tzdata"}}
+    other_loc = "packages" if cached_loc == "packages.conda" else "packages.conda"
+    assert cache[other_loc] == {}
+
+
 def test_write_repodata_record_masked_token_url(tmp_path):
     """conda 26.11 masks tokens as '<TOKEN>' in repodata_record.json; that must not crash.
 

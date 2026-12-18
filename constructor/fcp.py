@@ -25,6 +25,7 @@ from constructor.utils import (
     env_vars,
     filename_dist,
     get_channels_and_remaps,
+    hash_files,
     remove_credentials,
     strip_channel_credentials,
 )
@@ -481,14 +482,22 @@ def _fetch_precs(precs, download_dir, transmute_file_type=""):
                 new_file_name = "%s%s" % (dist[:-8], transmute_file_type)
                 new_dists.append(new_file_name)
                 new_file_name = join(download_dir, new_file_name)
-                if os.path.exists(new_file_name):
-                    continue
-                logger.info("transmuting %s", dist)
-                conda_package_handling.api.transmute(
-                    os.path.join(download_dir, dist),
-                    transmute_file_type,
-                    out_folder=download_dir,
-                )
+                if not os.path.exists(new_file_name):
+                    logger.info("transmuting %s", dist)
+                    conda_package_handling.api.transmute(
+                        os.path.join(download_dir, dist),
+                        transmute_file_type,
+                        out_folder=download_dir,
+                    )
+                # The installer ships the transmuted archive, so its URL and checksum
+                # must identify that archive rather than the downloaded .tar.bz2.
+                for index, (url, md5) in enumerate(_urls):
+                    if basename(url) == dist:
+                        _urls[index] = (
+                            url[: -len(".tar.bz2")] + transmute_file_type,
+                            hash_files([new_file_name], ["md5"])["md5"],
+                        )
+                        break
             else:
                 new_dists.append(dist)
         dists = new_dists

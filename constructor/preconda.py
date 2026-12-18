@@ -37,6 +37,7 @@ from .utils import (
     get_condarc_content,
     get_final_channels,
     get_final_url,
+    hash_files,
     shortcuts_flags,
 )
 
@@ -86,7 +87,22 @@ def write_index_cache(info: dict, dst_dir: str):
                     "removed": [],
                 }
             loc = "packages.conda" if fn.endswith(".conda") else "packages"
-            repodatas[dst][loc][fn] = repodatas[src][loc][fn]
+            try:
+                package = repodatas[src][loc][fn]
+            except KeyError:
+                # The cached URL may name the downloaded archive while the cache
+                # entry names its transmuted form, or vice versa. Look up the
+                # equivalent entry in the other package format.
+                if fn.endswith(".tar.bz2"):
+                    fn = fn[: -len(".tar.bz2")] + ".conda"
+                    loc = "packages.conda"
+                elif fn.endswith(".conda"):
+                    fn = fn[: -len(".conda")] + ".tar.bz2"
+                    loc = "packages"
+                else:
+                    raise
+                package = repodatas[src][loc][fn]
+            repodatas[dst][loc][fn] = package
     for src in _remaps:
         for subdir in _platforms:
             repodatas.pop("%s/%s" % (src, subdir), None)
@@ -271,8 +287,21 @@ def write_repodata_record(info: dict, dst_dir: str):
         with open(record_file_src) as rf:
             rr_json = json.load(rf)
 
-        rr_json["url"] = get_final_url(info, rr_json["url"])
-        rr_json["channel"] = get_final_url(info, rr_json["channel"])
+        archive = join(info["_download_dir"], filename_dist(dist))
+        if os.path.isfile(archive) and rr_json.get("fn") != filename_dist(dist):
+            # Transmutation changed the archive after conda wrote this record.
+            # Update the record to describe the archive shipped in the installer.
+            fn = filename_dist(dist)
+            rr_json["fn"] = fn
+            rr_json["size"] = os.path.getsize(archive)
+            checksums = hash_files([archive], ["md5", "sha256"])
+            rr_json["md5"] = checksums["md5"]
+            rr_json["sha256"] = checksums["sha256"]
+            rr_json["channel"] = get_final_url(info, rr_json["channel"])
+            rr_json["url"] = f"{rr_json['channel']}/{fn}"
+        else:
+            rr_json["url"] = get_final_url(info, rr_json["url"])
+            rr_json["channel"] = get_final_url(info, rr_json["channel"])
 
         if not isdir(join(dst_dir, _dist, "info")):
             os.makedirs(join(dst_dir, _dist, "info"))

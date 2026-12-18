@@ -6,14 +6,23 @@
 # under the token path. tests/test_examples.py serves a mock channel on
 # 127.0.0.1:8765 backed by conda-forge and checks that the build works and the
 # token does not leak into the installed prefix.
+{% set token_channel = "http://127.0.0.1:8765/t/" ~ environ.get("TOKEN_CHANNEL_TOKEN", "tk-1234-abcd") ~ "/chan" %}
 name: TokenChannel
 version: 1.0
 
 installer_type: sh
 
 channels:
-  - http://127.0.0.1:8765/t/tk-1234-abcd/chan
+  - {{ token_channel }}
 conda_default_channels: []
+{% if environ.get("TOKEN_CHANNEL_REMAP") %}
+channels_remap:
+  - src: {{ token_channel }}
+    dest: http://127.0.0.1:8765/mirror/chan
+{% endif %}
+{% if environ.get("TOKEN_CHANNEL_TRANSMUTE") %}
+transmute_file_type: .conda
+{% endif %}
 
 specs:
   - tzdata
